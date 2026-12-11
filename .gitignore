@@ -1,0 +1,4 @@
+# 只公開網頁本身，備份檔不上傳
+*
+!index.html
+!.gitignore

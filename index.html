@@ -1,0 +1,1486 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>膝動 KneeCoach｜在家也能正確復健</title>
+<meta name="claude:search" content="膝動 KneeCoach 居家復健與肌少症篩檢的互動示範頁。左邊是可旋轉的 3D 客廳，長輩坐在椅子上做坐姿彎膝或五次坐站測試，手機架在側面拍攝；右邊是手機 App 畫面，顯示髖膝踝骨架、即時角度、次數、碼表、提醒與結果卡。上方可切換兩個情境，底部有 5 個步驟導覽與重播動作按鈕。">
+
+<!-- =========================================================
+     樣式：極簡留白（Apple 產品頁風格）
+     ========================================================= -->
+<style>
+  :root {
+    --blue: #0ea5e9;
+    --green: #22c55e;
+    --orange: #f97316;
+    --ink: #111827;
+    --muted: #6b7280;
+    --bg: #f5f7fa;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    color: var(--ink); background: var(--bg);
+  }
+  button { font-family: inherit; cursor: pointer; }
+
+  /* 唯一的 WebGL 畫布鋪滿視窗；3D 場景與手機鏡頭畫面都畫在上面（scissor 分區） */
+  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; display: block; }
+
+  #app {
+    position: relative; z-index: 1; height: 100vh;
+    display: grid; grid-template-columns: 65% 35%; grid-template-rows: 1fr auto;
+  }
+
+  /* ---------- 左：3D 場景 ---------- */
+  #stage { position: relative; touch-action: none; }
+  #brand {
+    position: absolute; top: 22px; left: 28px; pointer-events: none;
+    font-size: 15px; color: rgba(17,24,39,.55); letter-spacing: .5px;
+  }
+  #brand b { color: rgba(17,24,39,.8); font-weight: 700; }
+  #scen {
+    position: absolute; top: 52px; left: 28px; z-index: 50; pointer-events: auto; display: inline-flex; padding: 3px; gap: 2px;
+    background: rgba(255,255,255,.75); border-radius: 999px; box-shadow: 0 1px 8px rgba(17,24,39,.08); backdrop-filter: blur(8px);
+  }
+  #scen button {
+    border: 0; background: none; padding: 7px 16px; border-radius: 999px; font-size: 14px; font-weight: 700;
+    color: var(--muted); transition: background .25s, color .25s;
+  }
+  #scen button.on { background: var(--blue); color: #fff; box-shadow: 0 2px 8px rgba(14,165,233,.35); }
+  #dragHint { position: absolute; left: 28px; bottom: 18px; font-size: 12px; color: #a3a8b1; pointer-events: none; }
+  #replay {
+    position: absolute; right: 18px; bottom: 14px; z-index: 50; pointer-events: auto;
+    border: 0; border-radius: 999px; padding: 9px 16px; font-size: 14px; font-weight: 700;
+    background: rgba(255,255,255,.92); color: var(--ink); box-shadow: 0 2px 10px rgba(17,24,39,.14);
+    display: inline-flex; align-items: center; gap: 6px; transition: color .2s, transform .15s;
+  }
+  #replay:hover { color: var(--blue); }
+  #replay:active { transform: scale(.96); }
+  #replay svg { transition: transform .5s; }
+  #replay.spin svg { transform: rotate(-360deg); }
+  #loading {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    color: var(--muted); font-size: 15px; pointer-events: none; transition: opacity .6s;
+  }
+
+  /* ---------- 右：手機（外框用邊框畫，中間透明，底下的鏡頭畫面才看得到） ---------- */
+  #phoneCol { display: grid; place-items: center; padding: 24px 0; min-height: 0; }
+  .phone {
+    position: relative; height: 100%; aspect-ratio: 9 / 19; max-width: 86%;
+    border: 7px solid #0b0b0f; border-radius: 48px;
+    box-shadow: 0 0 0 1.5px #3a3a40, 0 26px 60px rgba(17,24,39,.22);
+  }
+  .phone::before {             /* 動態島 */
+    content: ""; position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    width: 80px; height: 22px; border-radius: 12px; background: #000; z-index: 20;
+  }
+  #screen { position: relative; width: 100%; height: 100%; border-radius: 41px; overflow: hidden; }
+  #ai { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .layer { transition: opacity .45s ease, transform .45s ease; }
+  .hide { opacity: 0 !important; pointer-events: none; }
+
+  /* App 上方狀態列 */
+  #pTop { position: absolute; top: 44px; left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: center; }
+  .pill { font-size: 12px; font-weight: 600; color: #fff; background: rgba(0,0,0,.5); padding: 5px 10px; border-radius: 999px; backdrop-filter: blur(6px); }
+  .pill i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ef4444; margin-right: 6px; animation: pulse 1.4s infinite; vertical-align: 1px; }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  /* 角度大數字 */
+  #pAngle {
+    position: absolute; top: 80px; left: 14px; padding: 8px 14px 9px; border-radius: 18px;
+    background: rgba(17,24,39,.62); backdrop-filter: blur(8px); color: #fff; min-width: 116px;
+  }
+  #pAngle .lab { font-size: 11px; opacity: .75; }
+  #pAngle .num { font-size: 42px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; transition: color .3s; }
+  #pAngle .tgt { font-size: 12px; opacity: .85; }
+  #pAngle.good .num { color: #4ade80; }
+  #pAngle.warn .num { color: #fdba74; }
+
+  /* 次數／秒數膠囊 */
+  #pCaps { position: absolute; top: 80px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .cap {
+    font-size: 17px; font-weight: 800; color: #fff; padding: 6px 13px; border-radius: 999px;
+    font-variant-numeric: tabular-nums; white-space: nowrap; transition: transform .25s;
+  }
+  #pCount { background: rgba(14,165,233,.95); }
+  #pCount.bump { transform: scale(1.22); background: rgba(34,197,94,.98); }
+  #pCount { transition: transform .25s, background .25s; }
+  #pTimer { background: rgba(17,24,39,.7); }
+
+  /* 已對準 */
+  #pAligned {
+    position: absolute; top: 86px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+    background: rgba(34,197,94,.95); color: #fff; font-weight: 800; font-size: 15px; padding: 8px 16px; border-radius: 999px;
+    box-shadow: 0 6px 16px rgba(34,197,94,.35);
+  }
+  #pAligned.hide { transform: translate(-50%, -8px); }
+
+  /* 底部提示框（高對比） */
+  #pHint {
+    position: absolute; left: 14px; right: 14px; bottom: 30px; text-align: center;
+    font-size: 19px; font-weight: 800; color: #fff; background: rgba(17,24,39,.82);
+    padding: 13px 12px; border-radius: 18px; transition: opacity .45s, background .25s;
+  }
+  #pHint.good { background: #16a34a; }
+  #pHint.warn { background: #ea580c; }
+
+  /* 測驗結果卡 */
+  #pResult {
+    position: absolute; left: 14px; right: 14px; bottom: 30px; background: #fff; border-radius: 22px;
+    padding: 16px 16px 14px; box-shadow: 0 12px 30px rgba(0,0,0,.25); text-align: center;
+  }
+  #pResult.hide { transform: translateY(16px); }
+  #pResult .ok { width: 46px; height: 46px; border-radius: 50%; background: var(--green); color: #fff; font-size: 26px; font-weight: 900; display: grid; place-items: center; margin: 0 auto 8px; }
+  #pResult b { display: block; font-size: 19px; color: #15803d; }
+  #pResult span { font-size: 12.5px; color: var(--muted); text-wrap: balance; display: block; }
+  #pResult .tip { text-wrap: balance; margin-top: 10px; padding: 8px 10px; border-radius: 12px; font-size: 13px; font-weight: 700; line-height: 1.45; }
+  #pResult.warn .ok { background: var(--orange); }
+  #pResult.warn b { color: #c2410c; }
+  #pResult.warn .tip { background: #fff7ed; color: #9a3412; }
+  #pResult.danger .ok { background: #dc2626; }
+  #pResult.danger b { color: #b91c1c; }
+  #pResult.danger .tip { background: #fef2f2; color: #991b1b; }
+  #pResult .badge { display: inline-block; margin-bottom: 6px; padding: 3px 12px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 13px; font-weight: 800; }
+
+  /* STEP 4 結果情境切換（Demo 用） */
+  #pOutcome {
+    position: absolute; top: 44px; left: 12px; right: 12px; display: flex; gap: 4px; padding: 3px;
+    background: rgba(17,24,39,.55); backdrop-filter: blur(8px); border-radius: 999px; z-index: 30; pointer-events: auto;
+  }
+  #pOutcome button {
+    flex: 1; border: 0; border-radius: 999px; padding: 6px 0; font-size: 13px; font-weight: 700;
+    background: transparent; color: rgba(255,255,255,.85); white-space: nowrap; transition: background .2s, color .2s;
+  }
+  #pOutcome button.on { background: #fff; color: var(--ink); }
+  #pCount.stop { background: rgba(220,38,38,.95); }
+
+  /* 改善處方 */
+  .latest.warn { background: #fff7ed; } .latest.warn b { color: #c2410c; }
+  .latest.danger { background: #fef2f2; } .latest.danger b { color: #b91c1c; }
+  .rx { display: grid; gap: 8px; }
+  .rx .card { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; }
+  .rx em { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #fff; font-style: normal; font-size: 12px; font-weight: 800; display: grid; place-items: center; margin-top: 1px; }
+  .rx b { display: block; font-size: 14px; }
+  .rx span { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .rx small { color: var(--blue); font-weight: 700; }
+  .report.alert .hd { background: linear-gradient(135deg, #fb923c, #ea580c); }
+  .report.alert .msg { color: #c2410c; }
+
+  /* 全螢幕 App 頁面（歡迎頁、打卡頁） */
+  .page { position: absolute; inset: 0; background: #fbfbfd; display: flex; flex-direction: column; }
+  #pWelcome { align-items: center; justify-content: center; text-align: center; padding: 40px 22px; gap: 10px; }
+  .appicon { width: 76px; height: 76px; border-radius: 22px; background: linear-gradient(145deg, #38bdf8, #0284c7); color: #fff; font-size: 40px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 10px 24px rgba(14,165,233,.35); }
+  #pWelcome h3 { margin: 10px 0 0; font-size: 24px; }
+  #pWelcome p { margin: 0; color: var(--muted); font-size: 14px; }
+  .free { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 5px 12px; border-radius: 999px; }
+  .bigbtn {
+    margin-top: 26px; width: 100%; border: 0; border-radius: 16px; padding: 15px; font-size: 17px; font-weight: 800;
+    color: #fff; background: var(--blue); box-shadow: 0 8px 20px rgba(14,165,233,.35); animation: breathe 2s ease-in-out infinite;
+  }
+  @keyframes breathe { 50% { transform: scale(1.03); } }
+  #wList { list-style: none; padding: 0; margin: 14px 0 0; text-align: left; width: 100%; display: grid; gap: 8px; }
+  #wList li { background: #fff; border-radius: 12px; padding: 9px 12px; font-size: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+  #wList li b { color: var(--blue); margin-right: 8px; }
+  #pWelcome .note { font-size: 12px; color: #9ca3af; margin-top: 4px; }
+
+  /* STEP 5 頁面：上方標題固定、中間可上下滑、底部雙按鈕固定 */
+  #pCheckin, #pReport { padding: 50px 0 26px; overflow: hidden; }
+  .phd { padding: 0 16px 8px; flex: none; }
+  .pbody {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 12px;
+    display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: #d1d5db transparent;
+  }
+  .pbody::-webkit-scrollbar { width: 4px; }
+  .pbody::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+  .pbody > * { flex: none; }
+  .page .acts { flex: none; margin-top: 0; padding: 8px 16px 6px; background: linear-gradient(rgba(251,251,253,0), #fbfbfd 14px); }
+  .acts .sec.done { background: #16a34a; color: #fff; }
+  #pCheckin h3 { margin: 0; font-size: 21px; }
+  #pCheckin .date { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .card { background: #fff; border-radius: 18px; padding: 12px; box-shadow: 0 1px 6px rgba(0,0,0,.06); }
+  .treeCard { display: flex; align-items: center; gap: 10px; }
+  .treeCard svg { flex: none; }
+  .treeCard b { display: block; font-size: 16px; }
+  .treeCard span { font-size: 12px; color: var(--muted); }
+  .newleaf { transform-box: fill-box; transform-origin: 0% 100%; animation: grow 1.2s .5s cubic-bezier(.3,1.6,.5,1) both; }
+  @keyframes grow { from { transform: scale(0) rotate(-30deg); } to { transform: scale(1) rotate(0); } }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stats .card { text-align: center; padding: 10px 6px; }
+  .stats b { display: block; font-size: 22px; color: var(--blue); font-variant-numeric: tabular-nums; }
+  .stats span { font-size: 12px; color: var(--muted); }
+  .q { font-size: 14px; font-weight: 700; margin-top: 2px; }
+  .feel { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .feel button { border: 2px solid #eef0f3; background: #fff; border-radius: 16px; padding: 8px 0 6px; font-size: 13px; font-weight: 700; color: var(--ink); transition: all .2s; }
+  .feel button em { display: block; font-style: normal; font-size: 28px; line-height: 1.2; }
+  .feel button.on { border-color: var(--blue); background: #e0f2fe; transform: translateY(-2px); }
+  .acts { display: grid; gap: 8px; margin-top: auto; }
+  .acts button { border: 0; border-radius: 14px; padding: 12px; font-size: 15px; font-weight: 800; }
+  .acts .pri { background: var(--blue); color: #fff; }
+  .acts .sec { background: #e8f7ee; color: #15803d; }
+  .latest { text-align: center; background: linear-gradient(135deg, #ecfdf3, #e0f2fe); }
+  .latest b { display: block; font-size: 34px; color: #15803d; font-variant-numeric: tabular-nums; }
+  .latest span { font-size: 12px; color: var(--muted); }
+  #pReport h3 { margin: 0; font-size: 21px; }
+  #pReport .date { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .prog { height: 9px; border-radius: 5px; background: #e5e7eb; overflow: hidden; margin-top: 6px; }
+  .prog i { display: block; height: 100%; width: 70%; background: var(--green); border-radius: 5px; animation: fill 1.2s .4s ease-out both; }
+  @keyframes fill { from { width: 40%; } }
+  #pCard { position: absolute; inset: 0; border-radius: 41px; background: rgba(17,24,39,.55); display: grid; place-items: center; padding: 18px; z-index: 12; }
+  .report { width: 100%; background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 16px 40px rgba(0,0,0,.3); }
+  .report .hd { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #fff; padding: 14px 16px; }
+  .report .hd b { display: block; font-size: 17px; white-space: nowrap; }
+  .report .hd span { font-size: 12px; opacity: .9; }
+  .report .row { display: flex; justify-content: space-between; padding: 9px 16px; border-bottom: 1px solid #f1f3f5; font-size: 14px; }
+  .report .row b { font-size: 15px; }
+  .report .msg { padding: 12px 16px; font-size: 14px; font-weight: 700; color: #15803d; }
+  .report .bt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 12px 12px; }
+  .report .bt button { border: 0; border-radius: 12px; padding: 10px; font-size: 14px; font-weight: 800; }
+  #pToast {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(17,24,39,.88);
+    color: #fff; padding: 12px 16px; border-radius: 14px; font-weight: 700; font-size: 14px; line-height: 1.5; text-align: center; width: max-content; max-width: 82%; z-index: 15;
+  }
+  #pFoot {
+    position: absolute; left: 0; right: 0; bottom: 9px; text-align: center; z-index: 16; pointer-events: none;
+    font-size: 10px; color: #9ca3af; text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+  }
+
+  /* ---------- 底部步驟導覽列 ---------- */
+  #bar {
+    grid-column: 1 / 3; background: #fff; border-top: 1px solid #eef0f3;
+    display: flex; align-items: center; gap: 30px; padding: 18px 34px;
+  }
+  #dots { display: flex; gap: 8px; flex: none; }
+  #dots button { width: 9px; height: 9px; border-radius: 50%; border: 0; padding: 0; background: #d1d5db; transition: all .3s; }
+  #dots button.on { width: 26px; border-radius: 5px; background: var(--blue); }
+  #text { flex: 1; min-width: 0; }
+  #stepTag { font-size: 13px; font-weight: 800; color: var(--blue); letter-spacing: 1px; }
+  #stepTitle { font-size: 24px; font-weight: 800; margin: 2px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #stepDesc { font-size: 16px; color: var(--muted); margin: 3px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav { display: flex; gap: 12px; flex: none; }
+  .nav button {
+    width: 52px; height: 52px; border-radius: 50%; border: 0; display: grid; place-items: center;
+    background: #f3f4f6; color: var(--ink); transition: background .2s;
+  }
+  .nav button:hover { background: #e5e7eb; }
+  .nav button.next { background: var(--blue); color: #fff; }
+  .nav button.next:hover { background: #0284c7; }
+  .nav button:disabled { opacity: .35; cursor: default; }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+
+<body>
+<canvas id="gl"></canvas>
+
+<div id="app">
+  <!-- 左：3D 場景 -->
+  <section id="stage">
+    <div id="brand"><b>膝動 KneeCoach</b>｜在家也能正確復健</div>
+    <div id="scen" role="tablist" aria-label="使用情境">
+      <button data-s="rehab" role="tab">膝關節復健</button>
+      <button data-s="sarcopenia" role="tab">肌少症篩檢</button>
+    </div>
+    <div id="loading">載入中…</div>
+    <div id="dragHint">拖曳可 360° 旋轉、滾輪縮放</div>
+    <button id="replay" title="從頭重播目前步驟">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>重播動作
+    </button>
+  </section>
+
+  <!-- 右：手機 App 畫面 -->
+  <section id="phoneCol">
+    <div class="phone">
+      <div id="screen">
+        <canvas id="ai"></canvas>
+
+        <div id="pTop" class="layer">
+          <span class="pill"><i></i>AI 偵測中</span>
+          <span class="pill" id="pMode">膝關節復健</span>
+        </div>
+        <div id="pAngle" class="layer hide">
+          <div class="lab">膝蓋角度</div>
+          <div class="num" id="pAngleNum">--°</div>
+          <div class="tgt" id="pTarget">目標 90°</div>
+        </div>
+        <div id="pCaps" class="layer">
+          <span id="pCount" class="cap layer hide">0 / 10 次</span>
+          <span id="pTimer" class="cap layer hide">⏱ 0.0 秒</span>
+        </div>
+        <div id="pAligned" class="layer hide">✓ 已對準側面視角</div>
+        <div id="pHint" class="layer hide"></div>
+        <div id="pOutcome" class="layer hide" role="tablist">
+          <button data-o="pass">及格</button><button data-o="fail">不及格</button><button data-o="stop">無法完成</button>
+        </div>
+        <div id="pResult" class="layer hide">
+          <div class="ok" id="rsIcon">✓</div>
+          <span class="badge" id="rsBadge"></span>
+          <b id="rsTitle"></b>
+          <span id="rsSub"></span>
+          <div class="tip" id="rsTip"></div>
+        </div>
+
+        <!-- STEP 1：歡迎頁 -->
+        <div id="pWelcome" class="page layer hide">
+          <div class="appicon">膝</div>
+          <h3 id="wTitle"></h3>
+          <p id="wSub"></p>
+          <span class="free" id="wChip"></span>
+          <ul id="wList"></ul>
+          <button class="bigbtn" id="allowBtn"></button>
+          <div class="note">影像只在手機上分析，不會上傳</div>
+        </div>
+
+        <!-- 復健 STEP 5：舒適度打卡與報平安 -->
+        <div id="pCheckin" class="page layer hide">
+          <div class="phd"><h3>今日復健成果</h3><div class="date" id="ckDate"></div></div>
+          <div class="pbody">
+            <div class="stats">
+              <div class="card"><b>3 天</b><span>連續達標</span></div>
+              <div class="card"><b>30 下</b><span>本週累計標準彎膝</span></div>
+            </div>
+            <div class="card treeCard" id="ckTree"></div>
+            <div class="q">今天運動完，感覺如何？</div>
+            <div class="feel" id="feel">
+              <button data-f="輕鬆"><em>😊</em>輕鬆</button>
+              <button data-f="微痠"><em>😐</em>微痠</button>
+              <button data-f="不適"><em>😣</em>不適</button>
+            </div>
+          </div>
+          <div class="acts">
+            <button class="pri" data-card="rehab">通知家人（傳送成績圖卡）</button>
+            <button class="sec" data-visit>加入下次看診紀錄</button>
+          </div>
+        </div>
+
+        <!-- 肌少症 STEP 5：累積紀錄／改善處方 -->
+        <div id="pReport" class="page layer hide">
+          <div class="phd"><h3>今日肌力檢測</h3><div class="date" id="rpDate"></div></div>
+          <div class="pbody" id="rpBody"></div>
+          <div class="acts">
+            <button class="pri" id="rpCardBtn" data-card="sarcopenia">通知家人（傳送成績圖卡）</button>
+            <button class="sec" data-visit>加入下次看診紀錄</button>
+          </div>
+        </div>
+
+        <!-- 報平安成績單／回診轉介紀錄卡預覽（共用） -->
+        <div id="pCard" class="layer hide">
+          <div class="report">
+            <div class="hd"><b id="cdTitle"></b><span id="cdDate"></span></div>
+            <div id="cdRows"></div>
+            <div class="msg" id="cdMsg"></div>
+            <div class="bt">
+              <button style="background:#f3f4f6" id="cardClose">關閉</button>
+              <button style="background:#06c755;color:#fff" id="cardSend"></button>
+            </div>
+          </div>
+        </div>
+        <div id="pToast" class="layer hide"></div>
+        <div id="pFoot">僅供動作參考，不作醫療診斷</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 底部步驟導覽列 -->
+  <footer id="bar">
+    <div id="dots"></div>
+    <div id="text">
+      <div id="stepTag"></div>
+      <h2 id="stepTitle"></h2>
+      <p id="stepDesc"></p>
+    </div>
+    <div class="nav">
+      <button id="prev" aria-label="上一步"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="next" class="next" aria-label="下一步"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+  </footer>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+/* =====================================================================
+   ★★★ 組員可以修改的區域 ★★★
+   ===================================================================== */
+
+// ---------- 人物 ----------
+const MODEL = 'builtin';     // 'builtin' 內建黃種人人物（不需網路）／'mine' 自己的 Mixamo 模型 models/person.glb
+const PERSON = new URLSearchParams(location.search).get('person') || 'grandpa';   // 'grandpa' 老爺爺／'middle' 中年男子
+const MY_MODEL_URL = './models/person.glb';
+const MODEL_HEIGHT = 1.65;   // 身高（公尺）
+const SEAT_GAP = 0.09;       // 坐著時髖關節到椅面的距離（浮起來 → 調小；陷進去 → 調大）
+const CHEST_DEPTH = 0.2;     // 雙手抱胸時手離胸口多遠
+
+const PERSON_STYLES = {
+  grandpa: { skin: 0xe2b88f, hair: 0xd9d8d3, top: 0x9a8266, shirt: 0xf1efe8, pants: 0x5d6067, shoes: 0x4a3426, glasses: true, receding: true, stoop: 8, belly: 1.08 },
+  middle:  { skin: 0xdcae85, hair: 0x1d1c1b, top: 0x2f4a6b, shirt: 0x3d5a7f, pants: 0xb7a580, shoes: 0x2b2b2b, glasses: false, receding: false, stoop: 2, belly: 1.04 }
+};
+const STYLE = PERSON_STYLES[PERSON] || PERSON_STYLES.grandpa;
+const STOOP = MODEL === 'builtin' ? STYLE.stoop : 6;
+
+/* ---------- 姿勢（角度單位：度）----------
+   rightKnee 膝角度：180 = 伸直、90 = 直角（膝角限制在 45°～180°，不會反折）
+   rightFootFlat：1 = 腳掌平貼地面，0 = 腳掌跟著小腿                        */
+const SIT        = { trunkLean: 0, rightHip: 90, rightKnee: 90, leftHip: 90, leftKnee: 90, rightAnkle: 0, armsCrossed: false };
+const BEND_EXT   = { ...SIT, rightKnee: 165, rightAnkle: 5, rightFootFlat: 0 };   // 小腿伸直（彎膝的起點）
+const BEND_SHORT = { ...SIT, rightKnee: 115, rightFootFlat: 0 };                  // 彎不夠（約 115°）
+const BEND_GOOD  = { ...SIT, rightKnee: 88, rightFootFlat: 0 };                   // 彎到目標（約 88°）
+const BEND_HALF  = { ...SIT, rightKnee: 104, rightFootFlat: 0 };                  // 錯誤示範：只彎到 104°
+
+// 坐到站（依生物力學分期）：legs(大腿彎曲, 小腿前傾) → 膝 = 180 −（大腿 − 小腿）
+const legs = (h, s) => ({ rightHip: h, leftHip: h, rightKnee: 180 - (h - s), leftKnee: 180 - (h - s) });
+const STS = {
+  sit:     { trunkLean: 4,  armsCrossed: true, ...legs(90, -8) },
+  lean:    { trunkLean: 38, armsCrossed: true, ...legs(90, -8) },
+  seatOff: { trunkLean: 44, armsCrossed: true, ...legs(80, -18) },
+  rise:    { trunkLean: 28, armsCrossed: true, ...legs(45, -12) },
+  almost:  { trunkLean: 10, armsCrossed: true, ...legs(14, -4) },
+  stand:   { trunkLean: 2,  armsCrossed: true, ...legs(5, -3) },     // 完全站直（膝約 172°）
+  half:    { trunkLean: 30, armsCrossed: true, ...legs(30, -8) },    // 錯誤示範：只站起一半（膝約 142°）
+  hinge:   { trunkLean: 22, armsCrossed: true, ...legs(25, -8) },
+  lower:   { trunkLean: 40, armsCrossed: true, ...legs(60, -16) },
+  touch:   { trunkLean: 38, armsCrossed: true, ...legs(88, -10) }
+};
+// 連續坐站的關鍵影格：pattern 每個字代表一下，'g' 標準（站直 172°）、'h' 只站起一半（142°）
+function stsClip(pattern, tempo = 1.2, { lean = true } = {}) {
+  const keys = []; let t = 0;
+  const key = (dt, pose) => { t += dt * tempo; keys.push({ t, pose }); };
+  if (lean) key(0.45, STS.lean);
+  for (const c of pattern) {
+    key(0.25, STS.seatOff);
+    if (c === 'h') { key(0.35, STS.half); key(0.15, STS.half); }
+    else { key(0.25, STS.rise); key(0.25, STS.almost); key(0.2, STS.stand); key(0.12, STS.stand); key(0.25, STS.hinge); }
+    key(0.3, STS.lower); key(0.25, STS.touch);
+  }
+  key(0.55, STS.sit);
+  return keys;
+}
+// 坐姿彎膝的動作序列：'g' 標準（88°）、'h' 只彎到 104°
+function bendSeq(pattern) {
+  const out = [];
+  for (const c of pattern) {
+    out.push({ pose: c === 'h' ? BEND_HALF : BEND_GOOD, duration: 1.4, hold: c === 'h' ? 0.6 : 0.7 });
+    out.push({ pose: BEND_EXT, duration: 1.2, hold: c === 'h' ? 1.0 : 0.4 });
+  }
+  return out;
+}
+
+/* ---------- 兩個使用情境，各 5 個步驟 ----------
+   title / desc ：導覽列文字（說明限一行）
+   start ：一開始先平滑回到的姿勢　poses：依序播放 { pose, duration, hold } 或 { clip }　loop：重複
+   view  ：3D 視角（見 VIEWS）
+   phone ：手機 App 畫面
+     welcome { title, sub, chip, list, btn } 歡迎頁　checkin 復健打卡頁　report 肌力成績頁　blink 3D 手機閃爍
+     points 關節點（'stagger' 依序出現）　labels 點名稱　allGreen 三點綠燈　aligned 頂部確認橫幅文字
+     lines 連線　arc 角度弧線　angle 角度大數字（值＝目標文字）　mode 上方模式標籤
+     counter { from, target } 次數　timer 碼表（數字＝固定秒數）　result 結果卡
+     hint 提示框：'bend' 彎膝 / 'sts' 坐站 / 其他文字＝固定提示　doneText 完成目標次數時的提示       */
+const SCENARIOS = {
+  rehab: [
+    {
+      title: '一鍵開啟網頁教練',
+      desc: '手機打開網頁就能開始，不用下載 App。',
+      start: SIT, poses: [{ pose: SIT, duration: 1 }],
+      view: 'overview',
+      phone: { blink: true, welcome: { title: '膝動 KneeCoach', sub: '居家膝關節復健教練', chip: '免下載 App・打開網頁就能用', btn: '開始復健訓練' } }
+    },
+    {
+      title: '手機側擺對位',
+      desc: '手機放在身體側面約 2 公尺，AI 自動找到髖、膝、踝。',
+      start: SIT, poses: [{ pose: SIT, duration: 1 }],
+      view: 'behindPhone',
+      phone: { points: 'stagger', labels: true, allGreen: true, aligned: '✓ 已對準側面視角', mode: '鏡頭校正' }
+    },
+    {
+      title: '即時角度回饋：彎度不足',
+      desc: '還沒彎到 90°，系統即時提醒「再彎深一點」。',
+      start: BEND_EXT,
+      poses: [{ pose: BEND_SHORT, duration: 2.2, hold: 3 }, { pose: BEND_EXT, duration: 2, hold: 1 }],
+      loop: true, view: 'practice',
+      phone: { points: true, lines: true, arc: true, angle: '目標 ≤ 90°', mode: '膝關節復健', hint: 'bend' }
+    },
+    {
+      title: '動作達標與自動計次',
+      desc: '彎到 90° 以內才算一下；彎度不足的那一下不計次。',
+      start: BEND_EXT, poses: bendSeq('gghgg'),          // 7、8 → 104° 不計 → 9、10
+      view: 'practice',
+      phone: { points: true, lines: true, arc: true, angle: '目標 ≤ 90°', mode: '膝關節復健', counter: { from: 6, target: 10 }, hint: 'bend', doneText: '動作標準！完成今日訓練' }
+    },
+    {
+      title: '舒適度打卡與家庭報平安',
+      desc: '記錄今天的感覺，通知家人，也存進下次看診紀錄。',
+      start: SIT, poses: [{ pose: SIT, duration: 1 }],
+      view: 'record',
+      phone: { checkin: true }
+    }
+  ],
+  sarcopenia: [
+    {
+      title: '開啟肌少症預防自測',
+      desc: '五次坐站測試，在家 1 分鐘就能檢查下肢肌力。',
+      start: STS.sit, poses: [{ pose: STS.sit, duration: 1 }],
+      view: 'overview',
+      phone: { blink: true, welcome: { title: '五次坐站肌力測試', sub: '5xSTS・約 1 分鐘', chip: '50+ 下肢肌力自我檢測',
+        list: ['坐在穩固、不會滑動的椅子上', '雙手交叉抱在胸前', '盡快站直再坐下，連續 5 次'], btn: '開始測驗' } }
+    },
+    {
+      title: '確認鏡頭捕捉全身側影',
+      desc: '鏡頭同時拍到坐姿與站立的高度，AI 確認髖、膝、踝。',
+      start: STS.sit, poses: [{ pose: STS.sit, duration: 1 }],
+      view: 'behindPhone',
+      phone: { points: 'stagger', labels: true, allGreen: true, aligned: '✓ 已偵測髖、膝、踝', mode: '肌少症篩檢', hint: '請雙手抱胸，準備起立' }
+    },
+    {
+      title: '連續起立坐下自動計時',
+      desc: '站直到 165° 以上才算一下；沒站直的那一下不計次。',
+      start: STS.sit, poses: [{ clip: stsClip('ghg', 1.67) }],    // 2 → 沒站直不計 → 3
+      view: 'sts',
+      phone: { points: true, lines: true, arc: true, angle: '站直 ≥ 165°', mode: '肌少症篩檢', counter: { from: 1, target: 5, stopAt: 3 }, timer: true, timerFrom: 0, timerStop: 8.8, hint: 'sts' }
+    },
+    {
+      title: '完成測試與肌力分級判定',
+      view: 'sts',
+      phone: { points: true, lines: true, arc: true, angle: '站直 ≥ 165°', mode: '肌少症篩檢', timer: true, hint: 'sts', outcomes: true },
+      // 三種臨床判定結果（手機上方膠囊一鍵切換）
+      outcomes: {
+        pass: {
+          desc: '5 次只花 11.5 秒，優於 AWGS 2019 的 12 秒切點。',
+          start: STS.lean, poses: [{ clip: stsClip('gg', 0.71, { lean: false }) }],
+          phone: { counter: { from: 3, target: 5 }, timerFrom: 9.0, timerStop: 11.5,
+            result: { tone: 'good', icon: '✓', title: '下肢肌力良好 👍', sub: '優於 12 秒切點｜AWGS 2019 標準' } }
+        },
+        fail: {
+          desc: '動作變慢，14.8 秒才完成，超過 12 秒切點。',
+          start: STS.lean, poses: [{ clip: stsClip('gg', 1.12, { lean: false }) }],
+          phone: { counter: { from: 3, target: 5 }, timerFrom: 11.0, timerStop: 14.8,
+            result: { tone: 'warn', icon: '!', title: '下肢肌力偏弱（可能肌少症）', sub: '耗時 ≥ 12 秒切點｜AWGS 2019 標準',
+              tip: '建議改為「扶手輔助坐站」練習並補充蛋白質' } }
+        },
+        stop: {
+          desc: '連續兩下都站不直，系統安全中止，SPPB 記 0 分。',
+          start: STS.sit, poses: [{ clip: stsClip('hh', 1.4) }],
+          phone: { counter: { from: 2, target: 5 }, abortAfter: 2, timerFrom: 9.0,
+            result: { tone: 'danger', icon: '✕', badge: 'SPPB 0 分', title: '安全中止，建議轉介評估', sub: '依 SPPB 規範：無法獨立完成 5 次或逾 60 秒記 0 分' } }
+        }
+      }
+    },
+    {
+      title: '累積紀錄與家庭報平安',
+      desc: '檢測紀錄自動累積，通知家人，也存進下次看診紀錄。',
+      start: STS.sit, poses: [{ pose: STS.sit, duration: 1 }],
+      view: 'record',
+      phone: { report: true },
+      outcomes: {
+        fail: { title: '改善建議與回診紀錄', desc: '安全降階運動、補充蛋白質，紀錄帶去給醫師參考。' },
+        stop: { title: '改善建議與回診紀錄', desc: '安全降階運動、補充蛋白質，紀錄帶去給醫師參考。' }
+      }
+    }
+  ]
+};
+const MODE_Q = new URLSearchParams(location.search).get('mode');   // 網址加 ?mode=sarcopenia 直接開肌少症情境
+let scen = (MODE_Q === 'sarcopenia' || MODE_Q === 'screen') ? 'sarcopenia' : 'rehab';
+// 肌少症 STEP 4 選的判定結果：pass 達標／fail 不及格／stop 無法完成（網址可加 ?outcome=fail）
+let outcome = ['pass', 'fail', 'stop'].includes(new URLSearchParams(location.search).get('outcome')) ? new URLSearchParams(location.search).get('outcome') : 'pass';
+// 把步驟的共用設定和「目前判定結果」的專屬設定合併成這一步實際要用的設定
+function resolveStep(base) {
+  const v = base.outcomes && base.outcomes[outcome];
+  if (!v) return base;
+  return { ...base, ...v, phone: { ...base.phone, ...(v.phone || {}) } };
+}
+let curStep = null;
+let STEPS = SCENARIOS[scen];
+
+// ---------- 3D 視角 ----------
+const VIEWS = {
+  overview:    { pos: [-0.3, 2.9, 3.7],  target: [-0.9, 0.45, 0.1] },
+  behindPhone: { pos: [-3.0, 1.3, 1.0],  target: [0, 0.6, 0.2] },
+  practice:    { pos: [-1.8, 1.25, 2.3], target: [-0.1, 0.6, 0.25] },
+  sts:         { pos: [-2.1, 1.4, 2.8],  target: [-0.1, 0.75, 0.2] },
+  record:      { pos: [-3.4, 1.7, 2.4],  target: [-1.0, 0.6, 0.15] }
+};
+
+// ---------- 場景與判讀門檻 ----------
+const PHONE_POS = new THREE.Vector3(-2.0, 0.8, 0.2);
+const PHONE_AIM = new THREE.Vector3(0, 0.6, 0.24);
+const FOOT_Z = 0.30;
+const BEND_TARGET = 90, BEND_TOL = 5;       // 彎膝：≤ 95° 算達標
+const BEND_START = 150;                     // 彎膝：低於 150° 算開始彎
+const STAND_GOOD = 165, UP_START = 110, DOWN_END = 100;   // 坐站：> 110° 開始、≥ 165° 站直、< 100° 坐回＝一次
+const REJECT_DROP = 8;                     // 還沒達標就往回超過 8° → 判定這一下不計次
+const COLOR = { blue: '#0ea5e9', green: '#22c55e', orange: '#f97316' };
+
+/* =====================================================================
+   ★ 以下是程式本體 ★
+   ===================================================================== */
+const deg = THREE.MathUtils.degToRad;
+const clampN = THREE.MathUtils.clamp;
+const $ = id => document.getElementById(id);
+const easeInOutCubic = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+/* ---------- 1. 渲染器 ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // 內顯效能：上限 1.5
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf3f5f8);
+
+/* ---------- 2. 燈光 ---------- */
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cbb5, 1.5));
+const sun = new THREE.DirectionalLight(0xfff8f0, 2.0);
+sun.position.set(-1.2, 4.2, 2.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -3, right: 2, top: 2.5, bottom: -2, near: 0.5, far: 12 });
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+scene.add(sun);
+
+/* ---------- 3. 客廳一角 ---------- */
+function makeWoodTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d'); const n = 8, h = 512 / n;
+  for (let i = 0; i < n; i++) {
+    const tone = 222 + Math.round(Math.sin(i * 7.3) * 8);
+    g.fillStyle = `rgb(${tone},${tone - 16},${tone - 36})`; g.fillRect(0, i * h, 512, h);
+    g.strokeStyle = 'rgba(120,90,60,.06)';
+    for (let k = 0; k < 6; k++) { const y = i * h + 6 + k * (h - 12) / 5; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(170, y + 3, 340, y - 3, 512, y); g.stroke(); }
+    g.fillStyle = 'rgba(110,80,50,.25)'; g.fillRect(0, i * h, 512, 1.5); g.fillRect(((i * 197) % 400) + 40, i * h, 1.5, h);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2.5, 2.5); t.anisotropy = 4;
+  return t;
+}
+const ROOM = { xMin: -3.6, xMax: 1.3, zMin: -1.3, zMax: 3.2 };
+{
+  const w = ROOM.xMax - ROOM.xMin, d = ROOM.zMax - ROOM.zMin, cx = (ROOM.xMin + ROOM.xMax) / 2, cz = (ROOM.zMin + ROOM.zMax) / 2;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: makeWoodTexture(), roughness: 0.8 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0, cz); floor.receiveShadow = true; scene.add(floor);
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf2eee8, roughness: 1 });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(w, 2.6), wallMat); back.position.set(cx, 1.3, ROOM.zMin); back.receiveShadow = true; scene.add(back);
+  const side = new THREE.Mesh(new THREE.PlaneGeometry(d, 2.6), wallMat); side.rotation.y = -Math.PI / 2; side.position.set(ROOM.xMax, 1.3, cz); side.receiveShadow = true; scene.add(side);
+  const trim = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+  const b1 = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 0.015), trim); b1.position.set(cx, 0.04, ROOM.zMin + 0.008); scene.add(b1);
+  const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.08, d), trim); b2.position.set(ROOM.xMax - 0.008, 0.04, cz); scene.add(b2);
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(0.95, 64), new THREE.MeshStandardMaterial({ color: 0xdfe6ec, roughness: 1 }));
+  rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.004, 0.1); rug.receiveShadow = true; scene.add(rug);
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.28, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }));
+  pot.position.set(1.0, 0.14, -1.0); pot.castShadow = true; scene.add(pot);
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x7fa87a, roughness: 0.9 });
+  const leafGeo = new THREE.SphereGeometry(0.14, 16, 12);
+  for (let i = 0; i < 6; i++) {
+    const leaf = new THREE.Mesh(leafGeo, leafMat); leaf.scale.set(0.7, 1.4, 0.4);
+    leaf.position.set(1.0 + Math.cos(i) * 0.08, 0.45 + (i % 3) * 0.08, -1.0 + Math.sin(i) * 0.08);
+    leaf.rotation.set(Math.sin(i) * 0.5, i, Math.cos(i) * 0.5); leaf.castShadow = true; scene.add(leaf);
+  }
+}
+const shadowed = m => { m.castShadow = true; m.receiveShadow = true; return m; };
+function rod(a, b, r, mat) {
+  const m = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 10), mat));
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  return m;
+}
+
+/* ---------- 4. 手機＋三腳架＋半透明拍攝範圍 ---------- */
+const phoneBodyMat = new THREE.MeshStandardMaterial({ color: 0x111114, roughness: 0.35, metalness: 0.3, emissive: 0x0ea5e9, emissiveIntensity: 0 });
+{
+  const g = new THREE.Group(); g.position.copy(PHONE_POS); g.lookAt(PHONE_AIM);
+  g.add(shadowed(new THREE.Mesh(new RoundedBoxGeometry(0.078, 0.16, 0.009, 4, 0.008), phoneBodyMat)));
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.004, 24), new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 0.1, metalness: 0.6 }));
+  lens.rotation.x = Math.PI / 2; lens.position.set(0.022, 0.058, 0.006); g.add(lens);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.15), new THREE.MeshBasicMaterial({ color: 0x1e293b }));
+  face.position.z = -0.0047; face.rotation.y = Math.PI; g.add(face);
+  scene.add(g);
+  const metal = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5, metalness: 0.4 });
+  const apex = new THREE.Vector3(PHONE_POS.x, 0.62, PHONE_POS.z);
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3 + 0.4; scene.add(rod(apex, new THREE.Vector3(PHONE_POS.x + Math.cos(a) * 0.3, 0, PHONE_POS.z + Math.sin(a) * 0.3), 0.009, metal)); }
+  scene.add(rod(apex, new THREE.Vector3(PHONE_POS.x, PHONE_POS.y - 0.085, PHONE_POS.z), 0.011, metal));
+  const clip = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.018, 0.02), metal));
+  clip.position.set(PHONE_POS.x, PHONE_POS.y - 0.085, PHONE_POS.z); clip.quaternion.copy(g.quaternion); scene.add(clip);
+}
+const phoneCam = new THREE.PerspectiveCamera(72, 9 / 19, 0.05, 12);
+phoneCam.position.copy(PHONE_POS).add(PHONE_AIM.clone().sub(PHONE_POS).normalize().multiplyScalar(0.012));
+phoneCam.lookAt(PHONE_AIM);
+scene.add(phoneCam);
+const coneMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false });
+const coneLineMat = new THREE.LineBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.55 });
+let cone = null, coneLines = null;
+function buildCone(aspect) {
+  if (cone) { phoneCam.remove(cone, coneLines); cone.geometry.dispose(); coneLines.geometry.dispose(); }
+  const D = 2.15, hh = D * Math.tan(deg(phoneCam.fov / 2)), hw = hh * aspect;
+  const c = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => [x, y, -D]);
+  const tri = [], ln = [];
+  for (let i = 0; i < 4; i++) { tri.push(0, 0, 0, ...c[i], ...c[(i + 1) % 4]); ln.push(0, 0, 0, ...c[i], ...c[i], ...c[(i + 1) % 4]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(ln, 3));
+  cone = new THREE.Mesh(g, coneMat); coneLines = new THREE.LineSegments(lg, coneLineMat);
+  cone.layers.set(1); coneLines.layers.set(1);         // 只有主相機看得到，手機鏡頭畫面裡不會出現
+  phoneCam.add(cone, coneLines);
+}
+
+/* ---------- 5. 主相機＋OrbitControls ---------- */
+const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 40);
+camera.layers.enable(1);
+const controls = new OrbitControls(camera, $('stage'));
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.enablePan = false; controls.minDistance = 1.2; controls.maxDistance = 8;
+controls.maxPolarAngle = Math.PI / 2 - 0.05;
+let camTween = null;
+function goView(name, instant = false) {
+  const v = VIEWS[name]; if (!v) return;
+  const toPos = new THREE.Vector3(...v.pos), toTarget = new THREE.Vector3(...v.target);
+  if (instant) { camera.position.copy(toPos); controls.target.copy(toTarget); camTween = null; return; }
+  camTween = { fromPos: camera.position.clone(), fromTarget: controls.target.clone(), toPos, toTarget, t: 0, dur: 1.2 };
+}
+controls.addEventListener('start', () => { camTween = null; });
+
+/* ---------- 6. 內建人物（Mixamo 命名骨架＋掛在骨頭上的身體部位） ---------- */
+function buildBuiltinPerson(S) {
+  const root = new THREE.Group();
+  const mat = (c, r = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+  const M = { skin: mat(S.skin, 0.6), hair: mat(S.hair, 0.9), top: mat(S.top, 0.95), shirt: mat(S.shirt, 0.85), pants: mat(S.pants, 0.9), shoes: mat(S.shoes, 0.45), dark: mat(0x1a1a1a, 0.4), frame: mat(0x3a3a3a, 0.35) };
+  const bone = (name, parent, x, y, z) => { const b = new THREE.Bone(); b.name = 'mixamorig' + name; b.position.set(x, y, z); (parent || root).add(b); return b; };
+  const part = (b, geo, m, pos = [0, 0, 0], scale = [1, 1, 1], rot = [0, 0, 0]) => {
+    const mesh = shadowed(new THREE.Mesh(geo, m)); mesh.position.set(...pos); mesh.scale.set(...scale); mesh.rotation.set(...rot); b.add(mesh); return mesh;
+  };
+  const ball = r => new THREE.SphereGeometry(r, 28, 18);
+  const cap = (r, len) => new THREE.CapsuleGeometry(r, Math.max(len - 2 * r, 0.001), 8, 20);
+  const rbox = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 3, r);
+
+  const hips = bone('Hips', null, 0, 0.95, 0);
+  const spine = bone('Spine', hips, 0, 0.08, 0);
+  const spine1 = bone('Spine1', spine, 0, 0.12, 0);
+  const spine2 = bone('Spine2', spine1, 0, 0.13, 0);
+  const neck = bone('Neck', spine2, 0, 0.17, 0);
+  const head = bone('Head', neck, 0, 0.08, 0);
+  bone('HeadTop_End', head, 0, 0.17, 0);
+
+  part(hips, ball(1), M.pants, [0, -0.02, -0.005], [0.165, 0.12, 0.125]);
+  part(spine, ball(1), M.top, [0, 0.06, 0.012], [0.162, 0.13, 0.13 * S.belly]);
+  part(spine1, ball(1), M.top, [0, 0.02, 0.005], [0.172, 0.13, 0.125]);
+  part(spine2, ball(1), M.top, [0, 0.05, 0], [0.19, 0.16, 0.122]);
+  part(spine2, new THREE.CylinderGeometry(0.062, 0.075, 0.05, 24), M.shirt, [0, 0.165, 0.005]);
+  for (let k = 0; k < 3; k++) part(spine2, ball(0.008), M.dark, [0, 0.03 - k * 0.07, 0.122 - k * 0.002]);
+
+  part(neck, new THREE.CylinderGeometry(0.048, 0.052, 0.12, 20), M.skin, [0, 0.04, 0]);
+  part(head, ball(0.105), M.skin, [0, 0.07, 0.005], [0.9, 1.05, 0.98]);
+  part(head, ball(0.026), M.skin, [-0.094, 0.065, -0.005], [0.45, 1, 0.8]);
+  part(head, ball(0.026), M.skin, [0.094, 0.065, -0.005], [0.45, 1, 0.8]);
+  part(head, ball(0.019), M.skin, [0, 0.052, 0.103], [0.8, 1, 1.15]);
+  for (const sx of [-1, 1]) {
+    part(head, ball(0.011), M.dark, [sx * 0.035, 0.078, 0.092]);
+    part(head, rbox(0.034, 0.008, 0.01, 0.003), M.hair, [sx * 0.036, 0.1, 0.097], [1, 1, 1], [0, 0, sx * 0.12]);
+  }
+  part(head, rbox(0.03, 0.005, 0.01, 0.002), mat(0x9b5f50, 0.6), [0, 0.018, 0.095]);
+  const hairCap = new THREE.SphereGeometry(0.112, 32, 16, 0, Math.PI * 2, 0, Math.PI * (S.receding ? 0.42 : 0.5));
+  part(head, hairCap, M.hair, [0, 0.075, S.receding ? -0.012 : 0], [0.92, 1.03, 0.99], [S.receding ? -0.55 : -0.25, 0, 0]);
+  part(head, ball(0.05), M.hair, [-0.085, 0.085, -0.03], [0.5, 0.9, 1.3]);
+  part(head, ball(0.05), M.hair, [0.085, 0.085, -0.03], [0.5, 0.9, 1.3]);
+  part(head, ball(0.09), M.hair, [0, 0.07, -0.035], [0.95, 0.85, 0.9]);
+  if (S.glasses) {
+    for (const sx of [-1, 1]) {
+      part(head, new THREE.TorusGeometry(0.022, 0.003, 8, 28), M.frame, [sx * 0.036, 0.077, 0.104]);
+      part(head, new THREE.BoxGeometry(0.004, 0.004, 0.1), M.frame, [sx * 0.074, 0.08, 0.055], [1, 1, 1], [0, -sx * 0.3, 0]);
+    }
+    part(head, new THREE.BoxGeometry(0.026, 0.003, 0.003), M.frame, [0, 0.082, 0.106]);
+  }
+  for (const [side, sx] of [['Right', -1], ['Left', 1]]) {
+    const sh = bone(side + 'Shoulder', spine2, sx * 0.06, 0.12, 0);
+    const arm = bone(side + 'Arm', sh, sx * 0.12, 0, 0);
+    const fore = bone(side + 'ForeArm', arm, sx * 0.28, 0, 0);
+    const hand = bone(side + 'Hand', fore, sx * 0.25, 0, 0);
+    bone(side + 'HandMiddle4', hand, sx * 0.1, 0, 0);
+    const alongX = [0, 0, Math.PI / 2];
+    part(arm, ball(0.062), M.top, [sx * 0.005, 0, 0]);
+    part(arm, cap(0.054, 0.31), M.top, [sx * 0.14, 0, 0], [1, 1, 1], alongX);
+    part(fore, ball(0.048), M.top);
+    part(fore, cap(0.045, 0.26), M.top, [sx * 0.12, 0, 0], [1, 1, 1], alongX);
+    part(fore, new THREE.CylinderGeometry(0.047, 0.047, 0.025, 20), M.shirt, [sx * 0.235, 0, 0], [1, 1, 1], alongX);
+    part(hand, rbox(0.095, 0.034, 0.078, 0.014), M.skin, [sx * 0.05, -0.004, 0]);
+    part(hand, cap(0.012, 0.055), M.skin, [sx * 0.018, -0.006, 0.045], [1, 1, 1], [Math.PI / 2, 0, sx * 0.5]);
+  }
+  for (const [side, sx] of [['Right', -1], ['Left', 1]]) {
+    const up = bone(side + 'UpLeg', hips, sx * 0.095, -0.05, 0);
+    const leg = bone(side + 'Leg', up, 0, -0.42, 0);
+    const foot = bone(side + 'Foot', leg, 0, -0.40, 0);
+    const toe = bone(side + 'ToeBase', foot, 0, -0.06, 0.12);
+    bone(side + 'Toe_End', toe, 0, 0, 0.06);
+    part(up, cap(0.08, 0.46), M.pants, [0, -0.2, 0]);
+    part(leg, ball(0.066), M.pants);
+    part(leg, cap(0.062, 0.42), M.pants, [0, -0.19, 0]);
+    part(foot, new THREE.CylinderGeometry(0.042, 0.042, 0.05, 16), M.dark);
+    part(foot, rbox(0.092, 0.065, 0.25, 0.026), M.shoes, [0, -0.05, 0.055]);
+  }
+  return root;
+}
+
+/* ---------- 7. 載入人物、量測骨架 ---------- */
+let rig = null;
+const findBone = (bones, suffix) => bones.find(b => b.name.replace(/[:_\s]/g, '').toLowerCase().endsWith(suffix.toLowerCase()));
+async function loadPerson() {
+  let model, label;
+  if (MODEL === 'mine') { label = MY_MODEL_URL; model = (await new GLTFLoader().loadAsync(MY_MODEL_URL)).scene; }
+  else { label = `內建人物（${PERSON}）`; model = buildBuiltinPerson(STYLE); }
+  const bones = [];
+  model.traverse(o => { if (o.isBone) bones.push(o); if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  console.log(`[KneeCoach] 人物：${label}，共 ${bones.length} 根骨頭：\n` + bones.map(b => b.name).join('\n'));
+  const B = { hips: 'Hips', spine: 'Spine', spine1: 'Spine1', spine2: 'Spine2', neck: 'Neck',
+    rUpLeg: 'RightUpLeg', rLeg: 'RightLeg', rFoot: 'RightFoot', lUpLeg: 'LeftUpLeg', lLeg: 'LeftLeg', lFoot: 'LeftFoot',
+    rArm: 'RightArm', rForeArm: 'RightForeArm', rHand: 'RightHand', lArm: 'LeftArm', lForeArm: 'LeftForeArm', lHand: 'LeftHand' };
+  for (const k in B) { const b = findBone(bones, B[k]); if (!b) throw new Error(`找不到骨頭「${B[k]}」`); B[k] = b; }
+
+  scene.add(model);
+  model.updateMatrixWorld(true);
+  const wp = o => o.getWorldPosition(new THREE.Vector3());
+  const span = () => { let lo = Infinity, hi = -Infinity; for (const b of bones) { const y = wp(b).y; lo = Math.min(lo, y); hi = Math.max(hi, y); } return { lo, hi }; };
+  let s = span();
+  model.scale.multiplyScalar(MODEL_HEIGHT / ((s.hi - s.lo) * 1.03));
+  model.updateMatrixWorld(true);
+  if (wp(B.rUpLeg).x > wp(B.lUpLeg).x) { model.rotation.y += Math.PI; model.updateMatrixWorld(true); }
+  s = span();
+  model.position.y -= s.lo - MODEL_HEIGHT * 0.012;
+  const hp = wp(B.hips); model.position.x -= hp.x; model.position.z -= hp.z;
+  model.updateMatrixWorld(true);
+
+  const rest = {}, pos = {};
+  for (const k in B) { rest[k] = B[k].getWorldQuaternion(new THREE.Quaternion()); pos[k] = wp(B[k]); }
+  const vec = (a, b) => pos[b].clone().sub(pos[a]);
+  rig = {
+    B, rest,
+    thigh: { r: vec('rUpLeg', 'rLeg'), l: vec('lUpLeg', 'lLeg') },
+    shin: { r: vec('rLeg', 'rFoot'), l: vec('lLeg', 'lFoot') },
+    upper: { r: vec('rArm', 'rForeArm'), l: vec('lArm', 'lForeArm') },
+    fore: { r: vec('rForeArm', 'rHand'), l: vec('lForeArm', 'lHand') },
+    hipOffset: vec('hips', 'lUpLeg'),
+    foot: new THREE.Vector3(pos.lFoot.x, pos.lFoot.y, FOOT_Z)
+  };
+  buildChair();
+  setPose(currentPose);
+  $('loading').style.opacity = 0;
+}
+
+/* ---------- 8. 椅子（依人物尺寸擺放；記下椅面高度做防穿模） ---------- */
+function buildChair() {
+  const hipJoint = solveHips(normalizePose(SIT)).clone().add(rig.hipOffset);
+  const SEAT_TOP = hipJoint.y - SEAT_GAP;
+  const W = 0.5, D = 0.46, FRONT = hipJoint.z + 0.2, T = 0.035, z0 = FRONT - D / 2;
+  rig.seat = { hipY: hipJoint.y - 0.004, front: FRONT };
+  const wood = new THREE.MeshStandardMaterial({ color: 0xc89b6d, roughness: 0.6 });
+  const cushion = new THREE.MeshStandardMaterial({ color: 0xf4f1ec, roughness: 0.95 });
+  const add = (geo, m, x, y, z) => { const mesh = shadowed(new THREE.Mesh(geo, m)); mesh.position.set(x, y, z); scene.add(mesh); };
+  add(new RoundedBoxGeometry(W, T, D, 2, 0.01), wood, 0, SEAT_TOP - 0.02 - T / 2, z0);
+  add(new RoundedBoxGeometry(W - 0.04, 0.03, D - 0.04, 3, 0.014), cushion, 0, SEAT_TOP - 0.015, z0);
+  const legH = SEAT_TOP - 0.02 - T, legGeo = new THREE.BoxGeometry(0.04, legH, 0.04);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(legGeo, wood, sx * (W / 2 - 0.035), legH / 2, z0 + sz * (D / 2 - 0.035));
+  const postGeo = new THREE.BoxGeometry(0.04, 0.48, 0.04);
+  for (const sx of [-1, 1]) add(postGeo, wood, sx * (W / 2 - 0.035), SEAT_TOP + 0.2, z0 - D / 2 + 0.02);
+  add(new RoundedBoxGeometry(W, 0.18, 0.025, 2, 0.01), wood, 0, SEAT_TOP + 0.34, z0 - D / 2 + 0.02);
+}
+
+/* ---------- 9. 姿勢系統（只旋轉骨頭；膝角 45°～180°、不穿椅面） ---------- */
+const DEFAULT_POSE = { trunkLean: 0, rightHip: 90, rightKnee: 90, leftHip: 90, leftKnee: 90, rightAnkle: 0, rightFootFlat: 1, leftFootFlat: 1, arms: 0 };
+const NUM_KEYS = Object.keys(DEFAULT_POSE);
+function normalizePose(input) {
+  const p = { ...DEFAULT_POSE, ...input };
+  if (input.arms === undefined) p.arms = input.armsCrossed ? 1 : 0;
+  delete p.armsCrossed;
+  return p;
+}
+const lerpPose = (a, b, t) => { const o = {}; for (const k of NUM_KEYS) o[k] = a[k] + (b[k] - a[k]) * t; return o; };
+const _t1 = new THREE.Vector3(), _X = new THREE.Vector3(1, 0, 0), _ID = new THREE.Quaternion(), _q = new THREE.Quaternion();
+function legDir(restVec, flexDeg) {
+  const r = _t1.copy(restVec).normalize(), k = Math.sqrt(Math.max(1 - r.x * r.x, 0)), t = deg(flexDeg);
+  return new THREE.Vector3(r.x, -k * Math.cos(t), k * Math.sin(t));
+}
+function solveHips(p) {
+  if (!rig) return new THREE.Vector3(0, 0.9, 0);
+  const h = p.leftHip, a = p.leftHip - (180 - p.leftKnee);
+  return rig.foot.clone()
+    .sub(legDir(rig.thigh.l, h).multiplyScalar(rig.thigh.l.length()))
+    .sub(legDir(rig.shin.l, a).multiplyScalar(rig.shin.l.length()))
+    .sub(rig.hipOffset);
+}
+function setWorldQuat(bone, worldQ) {
+  bone.parent.getWorldQuaternion(_q);
+  bone.quaternion.copy(_q.invert().multiply(worldQ));
+  bone.updateMatrixWorld(true);
+}
+const qX = a => new THREE.Quaternion().setFromAxisAngle(_X, a);
+const qMul = (a, b) => a.clone().multiply(b);
+function poseLeg(s, hipDeg, kneeDeg, ankleDeg, flat) {
+  const { B, rest } = rig;
+  const D1 = new THREE.Quaternion().setFromUnitVectors(rig.thigh[s].clone().normalize(), legDir(rig.thigh[s], hipDeg));
+  setWorldQuat(B[s + 'UpLeg'], qMul(D1, rest[s + 'UpLeg']));
+  const shinNow = rig.shin[s].clone().normalize().applyQuaternion(D1);
+  const D2 = qMul(new THREE.Quaternion().setFromUnitVectors(shinNow, legDir(rig.shin[s], hipDeg - (180 - kneeDeg))), D1);
+  setWorldQuat(B[s + 'Leg'], qMul(D2, rest[s + 'Leg']));
+  const footQ = D2.clone().slerp(_ID, clampN(flat, 0, 1));
+  setWorldQuat(B[s + 'Foot'], qMul(qMul(qX(-deg(ankleDeg)), footQ), rest[s + 'Foot']));
+}
+function poseArm(s, target, pole) {
+  const { B, rest } = rig;
+  const S = B[s + 'Arm'].getWorldPosition(new THREE.Vector3());
+  const Lu = rig.upper[s].length(), Lf = rig.fore[s].length();
+  const toT = target.clone().sub(S);
+  const d = clampN(toT.length(), Math.abs(Lu - Lf) + 1e-3, (Lu + Lf) * 0.999);
+  const u = toT.normalize();
+  const p = pole.clone().sub(u.clone().multiplyScalar(pole.dot(u))).normalize();
+  const alpha = Math.acos(clampN((Lu * Lu + d * d - Lf * Lf) / (2 * Lu * d), -1, 1));
+  const upperDir = u.clone().multiplyScalar(Math.cos(alpha)).add(p.clone().multiplyScalar(Math.sin(alpha))).normalize();
+  const elbow = S.clone().add(upperDir.clone().multiplyScalar(Lu));
+  const foreDir = S.clone().add(u.multiplyScalar(d)).sub(elbow).normalize();
+  const restU = rig.upper[s].clone().normalize();
+  let Du = new THREE.Quaternion().setFromUnitVectors(restU, upperDir);
+  const hingeWant = new THREE.Vector3().crossVectors(upperDir, foreDir);
+  if (hingeWant.lengthSq() > 1e-6) {
+    hingeWant.normalize();
+    const hingeRest = new THREE.Vector3().crossVectors(restU, new THREE.Vector3(0, 0, 1)).normalize().applyQuaternion(Du);
+    hingeRest.sub(upperDir.clone().multiplyScalar(hingeRest.dot(upperDir))).normalize();
+    Du = qMul(new THREE.Quaternion().setFromUnitVectors(hingeRest, hingeWant), Du);
+  }
+  setWorldQuat(B[s + 'Arm'], qMul(Du, rest[s + 'Arm']));
+  const Df = qMul(new THREE.Quaternion().setFromUnitVectors(rig.fore[s].clone().normalize().applyQuaternion(Du), foreDir), Du);
+  setWorldQuat(B[s + 'ForeArm'], qMul(Df, rest[s + 'ForeArm']));
+  setWorldQuat(B[s + 'Hand'], qMul(Df, rest[s + 'Hand']));
+}
+
+let currentPose = normalizePose(SIT);
+// ★ setPose({ trunkLean, rightHip, rightKnee, leftHip, leftKnee, ... })
+function setPose(input) {
+  const p = input.arms === undefined ? normalizePose(input) : { ...input };
+  p.rightKnee = clampN(p.rightKnee, 45, 180);   // 屈曲 0～135°，膝蓋不會反折
+  p.leftKnee = clampN(p.leftKnee, 45, 180);
+  currentPose = p;
+  if (!rig) return;
+  const { B, rest } = rig;
+  const hips = solveHips(p);
+  if (rig.seat) {                                  // 防穿模：在椅面上方時，髖關節不低於椅面
+    const jy = hips.y + rig.hipOffset.y, jz = hips.z + rig.hipOffset.z;
+    if (jz < rig.seat.front + 0.06 && jy < rig.seat.hipY) hips.y += rig.seat.hipY - jy;
+  }
+  B.hips.parent.updateWorldMatrix(true, false);
+  B.hips.position.copy(B.hips.parent.worldToLocal(hips));
+  B.hips.updateMatrixWorld(true);
+  const lean = deg(p.trunkLean), stoop = deg(STOOP), L = lean + stoop;
+  setWorldQuat(B.spine, qMul(qX(lean / 3), rest.spine));
+  setWorldQuat(B.spine1, qMul(qX(lean * 2 / 3 + stoop * 0.5), rest.spine1));
+  setWorldQuat(B.spine2, qMul(qX(L), rest.spine2));
+  setWorldQuat(B.neck, qMul(qX(lean * 0.5 + stoop * 0.3), rest.neck));
+  poseLeg('r', p.rightHip, p.rightKnee, p.rightAnkle, p.rightFootFlat);
+  poseLeg('l', p.leftHip, p.leftKnee, 0, p.leftFootFlat);
+  const F = new THREE.Vector3(0, 0, 1).applyQuaternion(qX(L)), U = new THREE.Vector3(0, 1, 0).applyQuaternion(qX(L));
+  const chest = B.spine2.getWorldPosition(new THREE.Vector3());
+  for (const s of ['r', 'l']) {
+    const out = new THREE.Vector3(s === 'r' ? -1 : 1, 0, 0);
+    const H = B[s + 'UpLeg'].getWorldPosition(new THREE.Vector3()), K = B[s + 'Leg'].getWorldPosition(new THREE.Vector3());
+    const onThigh = H.lerp(K, 0.55).add(new THREE.Vector3(0, 0.1, 0)).addScaledVector(out, 0.03);
+    const crossed = chest.clone().addScaledVector(F, CHEST_DEPTH + (s === 'l' ? 0.05 : 0)).addScaledVector(out, -0.09).addScaledVector(U, s === 'l' ? -0.17 : -0.13);
+    const pole = out.clone().addScaledVector(F, -0.6).lerp(out.clone().add(new THREE.Vector3(0, -1, 0)), p.arms);
+    poseArm(s, onThigh.lerp(crossed, p.arms), pole);
+  }
+}
+
+/* ---------- 10. 動畫佇列（補間 / 停留 / 事件 / 平滑關鍵影格） ---------- */
+const anim = { queue: [], seg: null, onFinish: null };
+function clearAnimation() { anim.queue.length = 0; anim.seg = null; anim.onFinish = null; }
+function queueTween(target, duration = 1.2) { anim.queue.push({ type: 'tween', to: normalizePose(target), dur: Math.max(duration, 0.01) }); }
+function queueHold(sec) { if (sec > 0) anim.queue.push({ type: 'hold', dur: sec }); }
+function queueCall(fn) { anim.queue.push({ type: 'call', fn }); }
+function queueClip(keys) { anim.queue.push({ type: 'clip', keys: keys.map(k => ({ t: k.t, pose: normalizePose(k.pose) })), dur: keys[keys.length - 1].t }); }
+function animateTo(targetPose, duration = 1.2) { clearAnimation(); queueTween(targetPose, duration); }
+function sampleClip(keys, T) {
+  let i = 0; while (i < keys.length - 2 && T > keys[i + 1].t) i++;
+  const k0 = keys[i], k1 = keys[i + 1], h = k1.t - k0.t || 1e-6, u = clampN((T - k0.t) / h, 0, 1);
+  const h00 = 2 * u ** 3 - 3 * u ** 2 + 1, h10 = u ** 3 - 2 * u ** 2 + u, h01 = -2 * u ** 3 + 3 * u ** 2, h11 = u ** 3 - u ** 2;
+  const slope = (j, key) => {
+    if (j <= 0 || j >= keys.length - 1) return 0;
+    const a = keys[j - 1].pose[key], b = keys[j].pose[key], c = keys[j + 1].pose[key];
+    if ((b - a) * (c - b) <= 0) return 0;
+    return (c - a) / (keys[j + 1].t - keys[j - 1].t);
+  };
+  const out = {};
+  for (const key of NUM_KEYS) out[key] = h00 * k0.pose[key] + h10 * h * slope(i, key) + h01 * k1.pose[key] + h11 * h * slope(i + 1, key);
+  return out;
+}
+function updateAnimation(dt) {
+  let remain = dt;
+  for (let guard = 0; guard < 100; guard++) {
+    if (!anim.seg) {
+      if (!anim.queue.length) { if (anim.onFinish) { const f = anim.onFinish; anim.onFinish = null; f(); continue; } return; }
+      anim.seg = anim.queue.shift(); anim.seg.t = 0;
+      if (anim.seg.type === 'call') { anim.seg.fn(); anim.seg = null; continue; }
+      if (anim.seg.type === 'tween') anim.seg.from = { ...currentPose };
+      if (anim.seg.type === 'clip') anim.seg.keys = [{ t: 0, pose: { ...currentPose } }, ...anim.seg.keys];
+    }
+    if (remain <= 0) return;
+    const seg = anim.seg; seg.t += remain;
+    if (seg.t < seg.dur) {
+      if (seg.type === 'tween') setPose(lerpPose(seg.from, seg.to, easeInOutCubic(seg.t / seg.dur)));
+      if (seg.type === 'clip') setPose(sampleClip(seg.keys, seg.t));
+      return;
+    }
+    remain = seg.t - seg.dur;
+    if (seg.type === 'tween') setPose(seg.to);
+    if (seg.type === 'clip') setPose(seg.keys[seg.keys.length - 1].pose);
+    anim.seg = null;
+  }
+}
+
+/* ---------- 11. 手機 App：投影三點、算角度、計次、提示 ---------- */
+const aiCanvas = $('ai'), ctx = aiCanvas.getContext('2d');
+const ai = {
+  angle: 0, alpha: { p0: 0, p1: 0, p2: 0, labels: 0, lines: 0, arc: 0 },
+  state: 'rest', good: false, stall: 0, prev: null, count: 0, target: 0, flash: 0,
+  timer: { on: false, t: 0 }
+};
+function projectToPhone(obj, W, H) {
+  const v = obj.getWorldPosition(new THREE.Vector3()).project(phoneCam);
+  return { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H };
+}
+// θ = arccos( BA·BC ／ |BA||BC| )：角度由手機畫面上的 2D 點即時算出
+function angleAt(B, A, C) {
+  const bax = A.x - B.x, bay = A.y - B.y, bcx = C.x - B.x, bcy = C.y - B.y;
+  const cos = (bax * bcx + bay * bcy) / (Math.hypot(bax, bay) * Math.hypot(bcx, bcy) || 1);
+  return THREE.MathUtils.radToDeg(Math.acos(clampN(cos, -1, 1)));
+}
+let bumpTimer = 0;
+function bumpCount() {             // 次數放大跳一下、變綠色
+  const el = $('pCount'); el.classList.add('bump'); clearTimeout(bumpTimer); bumpTimer = setTimeout(() => el.classList.remove('bump'), 320);
+}
+// 這一步最多數到幾次（stopAt：示範到一半就定格）
+const countLimit = cfg => cfg.counter ? (cfg.counter.stopAt || cfg.counter.target) : 0;
+// 狀態機：休息 → 動作中（記錄最彎／最直）→ 回到起點；沒達標就往回 → 這一下不計次
+function track(angle, dt, cfg) {
+  const moving = ai.prev == null ? 0 : Math.abs(angle - ai.prev) / Math.max(dt, 1e-3);
+  ai.prev = angle;
+  ai.stall = moving < 8 ? ai.stall + dt : 0;          // 角度停住多久了
+  if (ai.flash > 0) ai.flash -= dt;
+  if (ai.reject > 0) ai.reject -= dt;
+  if (ai.aborted) return;
+  if (ai.state === 'wait') {          // 先回到起始姿勢才開始計次，切換步驟時不會誤計
+    if (cfg.hint === 'bend' ? angle >= BEND_START : angle < DOWN_END) ai.state = 'rest';
+    return;
+  }
+  const lim = countLimit(cfg);
+  const addCount = () => {
+    if (!cfg.counter || ai.count >= lim) return;
+    ai.count++; ai.flash = 1.4; bumpCount();
+    if (cfg.timer && ai.count === lim) {                 // 數到這一步的終點 → 停錶
+      ai.timer.on = false;
+      if (cfg.timerStop) ai.timer.t = cfg.timerStop;
+    }
+  };
+  if (cfg.hint === 'bend') {
+    if (ai.state === 'rest' && angle < BEND_START) Object.assign(ai, { state: 'active', good: false, warned: false, missed: false, ext: angle });
+    if (ai.state !== 'active') return;
+    ai.ext = Math.min(ai.ext, angle);
+    if (!ai.good && angle <= BEND_TARGET + BEND_TOL) { ai.good = true; ai.reject = 0; addCount(); }
+    if (!ai.good && ai.stall > 0.4) ai.warned = true;                                        // 停住了還沒達標
+    if (!ai.good && !ai.missed && angle > ai.ext + REJECT_DROP) { ai.missed = true; ai.reject = 2.2; }   // 沒彎到就放回
+    if (angle >= BEND_START) ai.state = 'rest';
+  } else if (cfg.hint === 'sts') {
+    if (ai.state === 'rest' && angle > UP_START) Object.assign(ai, { state: 'active', good: false, missed: false, ext: angle });
+    if (ai.state !== 'active') return;
+    ai.ext = Math.max(ai.ext, angle);
+    if (angle >= STAND_GOOD) ai.good = true;
+    if (!ai.good && !ai.missed && angle < ai.ext - REJECT_DROP) {            // 沒站直就坐下
+      ai.missed = true; ai.reject = 2.4; ai.rejects++;
+      if (cfg.abortAfter && ai.rejects >= cfg.abortAfter) { ai.aborted = true; ai.timer.on = false; }   // 連續站不直 → 安全中止
+    }
+    if (angle < DOWN_END) { ai.state = 'rest'; if (ai.good) { ai.rejects = 0; addCount(); } }
+  }
+}
+// 提示框文字與顏色（'good' 綠、'warn' 橘）
+function hintFor(angle, cfg) {
+  if (cfg.hint === 'bend') {
+    if (cfg.counter && ai.count >= ai.target) return [cfg.doneText || '完成！', 'good'];
+    if (ai.reject > 0) return ['彎度不足，此下不計次', 'warn'];
+    if (ai.flash > 0 || (ai.state === 'active' && ai.good)) return ['動作標準！', 'good'];
+    if (ai.state === 'active' && ai.warned) return ['再彎深一點', 'warn'];
+    if (ai.state === 'active') return ['慢慢往後彎…', ''];
+    if (ai.state === 'wait') return ['先把小腿伸直', ''];
+    return ['慢慢把小腿往後彎', ''];
+  }
+  if (cfg.hint === 'sts') {
+    if (ai.aborted) return ['已安全中止測驗', 'warn'];
+    if (ai.count >= ai.target) return ['完成 5 次！', 'good'];
+    if (ai.reject > 0) return ['未完全站直，不計次', 'warn'];
+    if (cfg.counter.stopAt && ai.count >= cfg.counter.stopAt) return [`很好！已完成 ${ai.count} 次，保持節奏`, 'good'];
+    if (ai.state !== 'active') return ['雙手抱胸，站起來', ''];
+    if (angle >= STAND_GOOD) return ['站直了！慢慢坐下', 'good'];
+    if (ai.good) return ['屁股往後，慢慢坐下', ''];
+    return ['繼續，完全站直', ''];
+  }
+  if (cfg.hint) return [cfg.hint, ''];      // 固定提示文字
+  return ['', ''];
+}
+function sizeAiCanvas() {
+  const r = $('screen').getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio, 1.5);
+  aiCanvas.width = Math.round(r.width * dpr); aiCanvas.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+let lastHint = '';
+function drawAI(dt, stepTime) {
+  const r = $('screen').getBoundingClientRect(), W = r.width, H = r.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!rig) return;
+  const cfg = curStep.phone;
+  const A = projectToPhone(rig.B.rUpLeg, W, H), Bk = projectToPhone(rig.B.rLeg, W, H), C = projectToPhone(rig.B.rFoot, W, H);
+  const angle = angleAt(Bk, A, C);
+  ai.angle = angle;
+  track(angle, dt, cfg);
+
+  const fade = (key, want) => { ai.alpha[key] += ((want ? 1 : 0) - ai.alpha[key]) * Math.min(dt * 6, 1); };
+  const stag = cfg.points === 'stagger';
+  fade('p0', cfg.points && (!stag || stepTime > 0.5));
+  fade('p1', cfg.points && (!stag || stepTime > 1.1));
+  fade('p2', cfg.points && (!stag || stepTime > 1.7));
+  fade('labels', cfg.labels); fade('lines', cfg.lines); fade('arc', cfg.arc);
+
+  const [hintTxt, hintCls] = hintFor(angle, cfg);
+  const finished = cfg.result && (ai.aborted || ai.count >= ai.target);
+  const status = finished ? (cfg.result.tone === 'good' ? 'good' : 'warn') : hintCls;
+  const kneeColor = status === 'good' ? COLOR.green : status === 'warn' ? COLOR.orange : COLOR.blue;
+  const pointColor = cfg.allGreen ? COLOR.green : status === 'warn' ? COLOR.orange : COLOR.blue;
+
+  ctx.lineCap = 'round';
+  if (ai.alpha.lines > 0.01) {
+    ctx.globalAlpha = ai.alpha.lines;
+    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(Bk.x, Bk.y); ctx.lineTo(C.x, C.y); ctx.stroke();
+    ctx.strokeStyle = status === 'warn' ? COLOR.orange : COLOR.blue; ctx.lineWidth = 4; ctx.stroke();   // 不計次時骨架轉橘
+  }
+  if (ai.alpha.arc > 0.01) {
+    const a1 = Math.atan2(A.y - Bk.y, A.x - Bk.x), a2 = Math.atan2(C.y - Bk.y, C.x - Bk.x);
+    let diff = a2 - a1; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
+    ctx.globalAlpha = ai.alpha.arc;
+    ctx.beginPath(); ctx.moveTo(Bk.x, Bk.y); ctx.arc(Bk.x, Bk.y, 28, a1, a1 + diff, diff < 0); ctx.closePath();
+    ctx.fillStyle = kneeColor + '40'; ctx.fill();
+    ctx.beginPath(); ctx.arc(Bk.x, Bk.y, 28, a1, a1 + diff, diff < 0); ctx.strokeStyle = kneeColor; ctx.lineWidth = 3; ctx.stroke();
+  }
+  const P = [[A, 'p0', '髖', pointColor], [Bk, 'p1', '膝', cfg.allGreen ? COLOR.green : kneeColor], [C, 'p2', '踝', pointColor]];
+  for (const [pt, key, label, col] of P) {
+    const al = ai.alpha[key]; if (al < 0.01) continue;
+    ctx.globalAlpha = al;
+    const grow = 0.6 + 0.4 * al;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 15 * grow, 0, Math.PI * 2); ctx.fillStyle = col + '44'; ctx.fill();
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 8 * grow, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+    if (ai.alpha.labels > 0.01) {
+      ctx.globalAlpha = Math.min(al, ai.alpha.labels);
+      ctx.font = 'bold 14px "Noto Sans TC","Microsoft JhengHei",sans-serif';
+      const ty = pt.y + 30;
+      ctx.fillStyle = 'rgba(17,24,39,.78)'; ctx.beginPath(); ctx.roundRect(pt.x - 14, ty - 12, 28, 24, 8); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, pt.x, ty + 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // HTML 圖層
+  if (cfg.angle) {
+    $('pAngleNum').textContent = Math.round(angle) + '°';
+    $('pAngle').className = 'layer ' + (status === 'good' ? 'good' : status === 'warn' ? 'warn' : '');
+  }
+  if (cfg.counter) {
+    $('pCount').textContent = `${ai.count} / ${ai.target} 次${ai.aborted ? '（未完成）' : ''}`;
+    $('pCount').classList.toggle('stop', ai.aborted);
+  }
+  if (ai.timer.on) ai.timer.t += dt;
+  if (cfg.timer) $('pTimer').textContent = `⏱ ${ai.timer.t.toFixed(1)} 秒`;
+  if (cfg.hint) {
+    const key = hintTxt + '|' + hintCls;
+    if (key !== lastHint) { $('pHint').textContent = hintTxt; $('pHint').className = 'layer ' + hintCls; lastHint = key; }
+  }
+  if (cfg.aligned) $('pAligned').classList.toggle('hide', stepTime < 2.4);
+  if (cfg.hint && cfg.aligned) $('pHint').classList.toggle('hide', stepTime < 2.4);
+  if (cfg.result) {
+    $('pResult').classList.toggle('hide', !finished);
+    $('pHint').classList.toggle('hide', finished);
+  }
+}
+
+/* ---------- 12. 打卡頁：小樹苗、舒適度、按鈕 ---------- */
+function treeSVG() {
+  const leaf = (x, y, r, cls = '') => `<ellipse class="${cls}" cx="${x}" cy="${y}" rx="11" ry="6" fill="#6fbf73" transform="rotate(${r} ${x} ${y})"/>`;
+  return `<svg width="76" height="76" viewBox="0 0 80 80" aria-hidden="true">
+    <circle cx="40" cy="40" r="38" fill="#ecfdf3"/>
+    <path d="M24 58 h32 l-4 12 h-24z" fill="#d9a066"/><rect x="22" y="55" width="36" height="6" rx="2" fill="#b98250"/>
+    <path d="M40 56 C40 46 40 38 40 24" stroke="#5b9e4f" stroke-width="3" fill="none" stroke-linecap="round"/>
+    ${leaf(31, 47, -28)}${leaf(49, 41, 28)}${leaf(31, 33, -28)}
+    <g class="newleaf">${leaf(49, 27, 28)}</g>
+    <circle cx="61" cy="20" r="3" fill="#fbbf24" class="newleaf"/>
+  </svg>`;
+}
+function showToast(text, ms = 1600) {
+  const t = $('pToast'); t.textContent = text; t.classList.remove('hide');
+  clearTimeout(showToast.timer); showToast.timer = setTimeout(() => t.classList.add('hide'), ms);
+}
+const today = () => { const d = new Date(); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; };
+const treeRow = (pct, note) => `${treeSVG()}<div style="flex:1"><b>小樹苗長出新葉子 🌱</b><span>${note}</span><div class="prog"><i style="width:${pct}%"></i></div></div>`;
+function renderCheckin() {
+  $('ckDate').textContent = today();
+  $('ckTree').innerHTML = treeRow(60, '成長進度 60%，再 2 天就會開花');
+  document.querySelectorAll('#feel button').forEach(b => b.classList.remove('on'));
+}
+// 肌少症 STEP 5：依 STEP 4 的判定結果顯示「累積紀錄」或「改善處方」
+const RX = [
+  ['安全降階運動', '雙手輕扶扶手坐站（漸進式阻力訓練），每週 2–3 次、每次 2 組 × 8 下，不勉強雙手抱胸', 'ICFSR 指引'],
+  ['營養補充提醒', '運動後補充豆漿、雞蛋或魚肉等優質蛋白質，每日每公斤體重 1.0–1.2 g', 'PROT-AGE 共識'],
+  ['回診評估', '建議諮詢復健科或高齡醫學科；按下方「加入下次看診紀錄」，回診時給醫師看', '']
+];
+function renderReport() {
+  $('rpDate').textContent = today();
+  if (outcome === 'pass') {
+    $('rpBody').innerHTML = `
+      <div class="card latest"><b>11.5 秒</b><span>本次五次坐站・優於 12 秒切點（AWGS 2019）</span></div>
+      <div class="stats">
+        <div class="card"><b>3 次</b><span>本週已完成檢測</span></div>
+        <div class="card"><b>15 下</b><span>累計標準坐站</span></div>
+      </div>
+      <div class="card treeCard">${treeSVG()}<div style="flex:1"><b>小樹苗長出新葉子 🌱</b><span>成長進度 45%，每完成一次檢測就長大一點</span><div class="prog"><i style="width:45%"></i></div></div></div>`;
+    $('rpCardBtn').dataset.card = 'sarcopenia'; $('rpCardBtn').textContent = '通知家人（傳送成績圖卡）';
+    return;
+  }
+  const latest = outcome === 'fail'
+    ? `<div class="card latest warn"><b>14.8 秒</b><span>本次五次坐站・耗時 ≥ 12 秒切點（AWGS 2019）</span></div>`
+    : `<div class="card latest danger"><b>SPPB 0 分</b><span>未完成 5 次坐站（2 / 5 次）・已安全中止</span></div>`;
+  $('rpBody').innerHTML = `${latest}
+    <div class="rx">${RX.map(([t, d, src], i) => `<div class="card"><em>${i + 1}</em><div><b>${t}${src ? ` <small>${src}</small>` : ''}</b><span>${d}</span></div></div>`).join('')}</div>`;
+  $('rpCardBtn').dataset.card = 'referral'; $('rpCardBtn').textContent = '通知家人（傳送檢測圖卡）';
+}
+// 成績單／轉介卡內容
+const CARDS = {
+  rehab: { title: '今日復健報平安成績單', msg: '今天的復健完成了，請放心！', send: '傳送給家人', toast: '已傳送給家人 ✓',
+    rows: [['坐姿彎膝', '完成 10 / 10 次'], ['最佳彎曲角度', '88°'], ['連續達標', '3 天'], ['小樹苗', '成長進度 60% 🌱']] },
+  sarcopenia: { title: '今日肌力檢測報平安成績單', msg: '今天的肌力檢測達標，請放心！', send: '傳送給家人', toast: '已傳送給家人 ✓',
+    rows: [['五次坐站', '11.5 秒'], ['判定', '達標 👍（優於 12 秒）'], ['本週檢測', '第 3 次'], ['小樹苗', '成長進度 45% 🌱']] },
+  referral: () => ({
+    title: '今日肌力檢測結果', alert: true, msg: '已建議回診評估，請家人多關心陪伴', send: '傳送給家人', toast: '已傳送給家人 ✓',
+    rows: outcome === 'fail'
+      ? [['檢測項目', '五次坐站測試'], ['本次結果', '14.8 秒'], ['判定', '≥ 12 秒，可能肌少症'], ['依據', 'AWGS 2019'], ['建議科別', '復健科／高齡醫學科']]
+      : [['檢測項目', '五次坐站測試'], ['本次結果', '未完成（2 / 5 次）'], ['SPPB 坐站分項', '0 分'], ['中止原因', '連續未站直・安全中止'], ['建議科別', '復健科／高齡醫學科']]
+  })
+};
+function openCard(kind) {
+  const c = typeof CARDS[kind] === 'function' ? CARDS[kind]() : CARDS[kind];
+  $('cdTitle').textContent = c.title; $('cdDate').textContent = today() + '・膝動 KneeCoach'; $('cdMsg').textContent = c.msg;
+  $('cdRows').innerHTML = c.rows.map(([k, v]) => `<div class="row"><span>${k}</span><b>${v}</b></div>`).join('');
+  $('cardSend').textContent = c.send; $('cardSend').dataset.toast = c.toast;
+  document.querySelector('#pCard .report').classList.toggle('alert', !!c.alert);
+  $('pCard').classList.remove('hide');
+}
+// 「加入下次看診紀錄」：按下後變成已加入，並說明彙整了哪些紀錄
+const VISIT_NOTE = () => scen === 'rehab' ? '已彙整彎膝角度、次數與舒適度紀錄，回診時給治療師檢視'
+  : outcome === 'pass' ? '已彙整五次坐站 11.5 秒紀錄，回診時給醫師檢視'
+  : outcome === 'fail' ? '已彙整五次坐站 14.8 秒紀錄，回診時給醫師檢視'
+  : '已彙整 SPPB 0 分（安全中止）紀錄，回診時給醫師檢視';
+function resetVisitButtons() { document.querySelectorAll('[data-visit]').forEach(b => { b.classList.remove('done'); b.textContent = '加入下次看診紀錄'; }); }
+$('screen').addEventListener('click', e => {
+  const b = e.target.closest('[data-visit]'); if (!b || b.classList.contains('done')) return;
+  b.classList.add('done'); b.textContent = '✓ 已加入下次回診紀錄'; showToast(VISIT_NOTE(), 2600);
+});
+// 按鈕是動態產生的，所以用事件委派
+$('screen').addEventListener('click', e => { const b = e.target.closest('[data-card]'); if (b) openCard(b.dataset.card); });
+$('cardClose').onclick = () => $('pCard').classList.add('hide');
+$('cardSend').onclick = () => { $('pCard').classList.add('hide'); showToast($('cardSend').dataset.toast); };
+$('feel').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#feel button').forEach(x => x.classList.toggle('on', x === b));
+  showToast(b.dataset.f === '不適' ? '已記錄，明天的運動量會減輕一點' : `已記錄：${b.dataset.f}`);
+};
+$('allowBtn').onclick = () => playStep(1);   // 按「開始」直接進下一步
+
+/* ---------- 13. 步驟控制 ---------- */
+let stepIdx = 0, stepTime = 0;
+function resetTracker(cfg) {
+  Object.assign(ai, { state: 'wait', good: false, stall: 0, prev: null, flash: 0, reject: 0, rejects: 0, aborted: false, missed: false, warned: false, ext: 0,
+    count: cfg.counter ? cfg.counter.from : 0, target: cfg.counter ? cfg.counter.target : 0 });
+  ai.timer.on = false; ai.timer.t = typeof cfg.timer === 'number' ? cfg.timer : (cfg.timerFrom || 0);
+}
+function playStep(i, { replay = false } = {}) {
+  stepIdx = clampN(i, 0, STEPS.length - 1);
+  const step = curStep = resolveStep(STEPS[stepIdx]), cfg = step.phone;
+  stepTime = 0;
+
+  $('stepTag').textContent = `STEP ${stepIdx + 1}`;
+  $('stepTitle').textContent = step.title;
+  $('stepDesc').textContent = step.desc;
+  document.querySelectorAll('#dots button').forEach((b, k) => b.classList.toggle('on', k === stepIdx));
+  $('prev').disabled = stepIdx === 0;
+  $('next').disabled = stepIdx === STEPS.length - 1;
+
+  const page = cfg.welcome || cfg.checkin || cfg.report;
+  $('pWelcome').classList.toggle('hide', !cfg.welcome);
+  $('pCheckin').classList.toggle('hide', !cfg.checkin);
+  $('pReport').classList.toggle('hide', !cfg.report);
+  if (cfg.welcome) {
+    const w = cfg.welcome;
+    $('wTitle').textContent = w.title; $('wSub').textContent = w.sub; $('wChip').textContent = w.chip; $('allowBtn').textContent = w.btn;
+    $('wList').innerHTML = (w.list || []).map((t, k) => `<li><b>${k + 1}</b>${t}</li>`).join('');
+    $('wList').style.display = w.list ? '' : 'none';
+  }
+  if (cfg.report) renderReport();
+  $('pTop').classList.toggle('hide', !!page || !!cfg.outcomes);
+  $('pMode').textContent = cfg.mode || '';
+  $('pMode').style.display = cfg.mode ? '' : 'none';
+  $('pAngle').classList.toggle('hide', !cfg.angle);
+  if (cfg.angle) $('pTarget').textContent = cfg.angle;
+  $('pCount').classList.toggle('hide', !cfg.counter);
+  $('pTimer').classList.toggle('hide', !cfg.timer);
+  $('pHint').classList.toggle('hide', !cfg.hint);
+  $('pAligned').classList.add('hide');
+  if (cfg.aligned) $('pAligned').textContent = cfg.aligned;
+  $('pResult').classList.add('hide');
+  if (cfg.result) {
+    const r = cfg.result;
+    $('pResult').className = 'layer hide ' + r.tone;
+    $('rsIcon').textContent = r.icon; $('rsTitle').textContent = r.title; $('rsSub').textContent = r.sub;
+    $('rsBadge').textContent = r.badge || ''; $('rsBadge').style.display = r.badge ? '' : 'none';
+    $('rsTip').textContent = r.tip || ''; $('rsTip').style.display = r.tip ? '' : 'none';
+  }
+  $('pOutcome').classList.toggle('hide', !cfg.outcomes);
+  document.querySelectorAll('#pOutcome button').forEach(b => b.classList.toggle('on', b.dataset.o === outcome));
+  $('pCount').classList.remove('stop');
+  $('pToast').classList.add('hide'); clearTimeout(showToast.timer);
+  $('pCard').classList.add('hide');
+  if (cfg.checkin) renderCheckin();
+  if (cfg.points === 'stagger' || replay) Object.keys(ai.alpha).forEach(k => { ai.alpha[k] = 0; });   // 重播時骨架點重新偵測淡入
+  resetVisitButtons();
+  document.querySelectorAll('.pbody').forEach(el => { el.scrollTop = 0; });
+  $('pCount').classList.remove('bump'); clearTimeout(bumpTimer);
+  lastHint = ''; $('pHint').textContent = ''; $('pHint').className = 'layer' + (cfg.hint ? '' : ' hide');
+  resetTracker(cfg);
+  // 次數與碼表文字當下就歸零，不等下一個畫面更新
+  if (cfg.counter) $('pCount').textContent = `${ai.count} / ${ai.target} 次`;
+  if (cfg.timer) $('pTimer').textContent = `⏱ ${ai.timer.t.toFixed(1)} 秒`;
+
+  goView(step.view);
+  clearAnimation();
+  queueTween(step.start, replay ? 0.5 : 1.2);   // 重播：0.5 秒回到起始姿勢後從頭演
+  const enqueue = () => {
+    if (cfg.timer === true) queueCall(() => { resetTracker(cfg); ai.timer.on = true; });   // 每一輪測驗重新計時
+    for (const e of step.poses) {
+      if (e.clip) queueClip(e.clip);
+      else { queueTween(e.pose, e.duration ?? 1.2); queueHold(e.hold || 0); }
+    }
+    anim.onFinish = () => { if (step.loop && !(cfg.counter && ai.count >= countLimit(cfg))) enqueue(); };   // 數到目標就定格
+  };
+  enqueue();
+}
+// 切換使用情境：步驟回到 STEP 1，動畫、計次、碼表、提示全部重置
+function setScenario(name) {
+  scen = name; STEPS = SCENARIOS[name];
+  document.querySelectorAll('#scen button').forEach(b => { b.classList.toggle('on', b.dataset.s === name); b.setAttribute('aria-selected', b.dataset.s === name); });
+  $('dots').innerHTML = STEPS.map((s, i) => `<button aria-label="步驟 ${i + 1}" data-i="${i}"></button>`).join('');
+  Object.keys(ai.alpha).forEach(k => { ai.alpha[k] = 0; });
+  playStep(0);
+}
+$('scen').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.s !== scen) { outcome = 'pass'; setScenario(b.dataset.s); } };
+// 切換三種判定結果：目前步驟（動畫、碼表、次數）整個重跑
+$('pOutcome').onclick = e => { const b = e.target.closest('button'); if (b) { outcome = b.dataset.o; playStep(stepIdx); } };
+$('dots').onclick = e => { const b = e.target.closest('button'); if (b) playStep(+b.dataset.i); };
+$('prev').onclick = () => playStep(stepIdx - 1);
+$('next').onclick = () => playStep(stepIdx + 1);
+// ↻ 重播動作：目前步驟的動畫、角度、碼表、次數全部從頭再演一次
+$('replay').onclick = () => {
+  const b = $('replay'); b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin');
+  playStep(stepIdx, { replay: true });
+};
+// OrbitControls 會在 3D 區塊按下滑鼠時「抓住」指標，讓上面的按鈕收不到 click；
+// 所以在按鈕上先攔住 pointerdown，不讓它傳到 3D 區塊
+for (const el of [$('scen'), $('replay')]) el.addEventListener('pointerdown', e => e.stopPropagation());
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') playStep(stepIdx + 1);
+  if (e.key === 'ArrowLeft') playStep(stepIdx - 1);
+});
+
+/* ---------- 14. 視窗大小 ---------- */
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  const r = $('screen').getBoundingClientRect();
+  phoneCam.aspect = r.width / Math.max(r.height, 1);
+  phoneCam.updateProjectionMatrix();
+  buildCone(phoneCam.aspect);
+  sizeAiCanvas();
+}
+window.addEventListener('resize', resize);
+
+/* ---------- 15. 主迴圈（切到別的分頁時自動暫停） ---------- */
+const clock = new THREE.Clock();
+function renderView(cam, rect) {
+  const x = rect.left, y = window.innerHeight - rect.bottom;
+  renderer.setViewport(x, y, rect.width, rect.height);
+  renderer.setScissor(x, y, rect.width, rect.height);
+  renderer.render(scene, cam);
+}
+let rafId = 0;
+function loop() {
+  rafId = requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  stepTime += dt;
+  updateAnimation(dt);
+  if (camTween) {
+    camTween.t += dt;
+    const k = easeInOutCubic(Math.min(camTween.t / camTween.dur, 1));
+    camera.position.lerpVectors(camTween.fromPos, camTween.toPos, k);
+    controls.target.lerpVectors(camTween.fromTarget, camTween.toTarget, k);
+    if (k >= 1) camTween = null;
+  }
+  controls.update();
+  const cfg = curStep.phone;
+  const blink = cfg.blink ? (Math.sin(clock.elapsedTime * 4) + 1) / 2 : 0;
+  coneMat.opacity = 0.08 + blink * 0.14;
+  coneLineMat.opacity = 0.45 + blink * 0.45;
+  phoneBodyMat.emissiveIntensity = blink * 0.8;
+
+  renderer.setScissorTest(false); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.setScissorTest(true);
+  renderer.shadowMap.needsUpdate = true;
+  const stageRect = $('stage').getBoundingClientRect();
+  camera.aspect = stageRect.width / stageRect.height; camera.updateProjectionMatrix();
+  renderView(camera, stageRect);
+  const scr = $('screen').getBoundingClientRect();
+  if (!(cfg.welcome || cfg.checkin || cfg.report) && scr.width > 0) renderView(phoneCam, scr);
+  drawAI(dt, stepTime);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cancelAnimationFrame(rafId); rafId = 0; }
+  else if (!rafId) { clock.getDelta(); loop(); }
+});
+
+/* ---------- 16. 開始 ---------- */
+const params = new URLSearchParams(location.search);
+const startStep = Math.max(0, (parseInt(params.get('step')) || 1) - 1);   // 網址加 ?step=4 可直接跳到第 4 步
+goView(STEPS[startStep].view, true);
+resize();
+setScenario(scen);
+playStep(startStep);
+loop();
+loadPerson().then(() => {
+  // 測試用：&ff=5 載入後快轉 5 秒（方便截圖檢查）
+  const ff = parseFloat(params.get('ff'));
+  if (ff > 0) {
+    playStep(startStep); camTween = null; goView(STEPS[startStep].view, true);
+    for (let t = 0; t < ff; t += 0.02) { stepTime += 0.02; updateAnimation(0.02); drawAI(0.02, stepTime); }
+    console.log(`[ff] 3D knee=${currentPose.rightKnee.toFixed(1)} 2D=${ai.angle.toFixed(1)} count=${ai.count}/${ai.target} timer=${ai.timer.t.toFixed(1)} hint=${$('pHint').textContent}`);
+  }
+}).catch(err => { console.error(err); $('loading').textContent = '人物載入失敗：' + err.message; });
+
+window.KneeCoach = { setPose, animateTo, setScenario, SCENARIOS, get rig() { return rig; }, ai };
+</script>
+</body>
+</html>

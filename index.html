@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'%3E %3Cdefs%3E %3ClinearGradient id='bBg' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23e8f0fb'/%3E%3C/linearGradient%3E %3ClinearGradient id='bRay' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%231d4ed8'/%3E%3Cstop offset='1' stop-color='%2338bdf8'/%3E%3C/linearGradient%3E %3ClinearGradient id='bArc' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%2314b8a6'/%3E%3Cstop offset='1' stop-color='%235eead4'/%3E%3C/linearGradient%3E %3C/defs%3E %3Crect width='100' height='100' rx='23' fill='url%28%23bBg%29'/%3E %3Crect x='.5' y='.5' width='99' height='99' rx='22.5' fill='none' stroke='%230f172a' stroke-opacity='.07'/%3E %3Cpath d='M30 70 L58.6 70 A28.6 28.6 0 0 0 44.3 45.2 Z' fill='%235eead4' fill-opacity='.16'/%3E %3Cpath d='M58.6 70 A28.6 28.6 0 0 0 44.3 45.2' fill='none' stroke='url%28%23bArc%29' stroke-width='4.5' stroke-linecap='round'/%3E %3Cpath d='M77 70 L30 70 L54 28.4' fill='none' stroke='url%28%23bRay%29' stroke-width='8.5' stroke-linecap='round' stroke-linejoin='round'/%3E %3Ccircle cx='30' cy='70' r='7' fill='%23fff' stroke='%231d4ed8' stroke-width='4'/%3E %3C/svg%3E">
 <title>膝動 KneeCoach｜在家也能正確復健</title>
 <meta name="claude:search" content="膝動 KneeCoach 居家復健與肌少症篩檢的互動示範頁。左邊是可旋轉的 3D 客廳，長輩坐在椅子上做坐姿彎膝或五次坐站測試，手機架在側面拍攝；右邊是手機 App 畫面，顯示髖膝踝骨架、即時角度、次數、碼表、提醒與結果卡。上方可切換兩個情境，底部有 5 個步驟導覽與重播動作按鈕。">
 
@@ -173,7 +174,8 @@
   /* 全螢幕 App 頁面（歡迎頁、打卡頁） */
   .page { position: absolute; inset: 0; background: #fbfbfd; display: flex; flex-direction: column; }
   #pWelcome { align-items: center; justify-content: center; text-align: center; padding: 40px 22px; gap: 10px; }
-  .appicon { width: 76px; height: 76px; border-radius: 22px; background: linear-gradient(145deg, #38bdf8, #0284c7); color: #fff; font-size: 40px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 10px 24px rgba(14,165,233,.35); }
+  .appicon { width: 76px; height: 76px; border-radius: 18px; overflow: hidden; box-shadow: 0 10px 26px rgba(15,23,42,.14), 0 2px 6px rgba(15,23,42,.06); }
+  .appicon svg { display: block; }
   #pWelcome h3 { margin: 10px 0 0; font-size: 24px; }
   #pWelcome p { margin: 0; color: var(--muted); font-size: 14px; }
   .free { display: inline-block; margin-top: 6px; font-size: 13px; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 5px 12px; border-radius: 999px; }
@@ -333,7 +335,19 @@
 
         <!-- STEP 1：歡迎頁 -->
         <div id="pWelcome" class="page layer hide">
-          <div class="appicon">膝</div>
+          <div class="appicon" aria-label="膝動 App 圖示"><svg width="76" height="76" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="kcBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8f0fb"/></linearGradient>
+    <linearGradient id="kcRay" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1d4ed8"/><stop offset="1" stop-color="#38bdf8"/></linearGradient>
+    <linearGradient id="kcArc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#5eead4"/></linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="23" fill="url(#kcBg)"/>
+  <rect x=".5" y=".5" width="99" height="99" rx="22.5" fill="none" stroke="#0f172a" stroke-opacity=".07"/>
+  <path d="M30 70 L58.6 70 A28.6 28.6 0 0 0 44.3 45.2 Z" fill="#5eead4" fill-opacity=".16"/>
+  <path d="M58.6 70 A28.6 28.6 0 0 0 44.3 45.2" fill="none" stroke="url(#kcArc)" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M77 70 L30 70 L54 28.4" fill="none" stroke="url(#kcRay)" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="30" cy="70" r="7" fill="#fff" stroke="#1d4ed8" stroke-width="4"/>
+</svg></div>
           <h3 id="wTitle"></h3>
           <p id="wSub"></p>
           <span class="free" id="wChip"></span>
